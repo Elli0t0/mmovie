@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.0.4] - 2026-12-09
+
+### Added
+- M3: TMDB client (search/details/seasons, 429 backoff, proxy),
+  matcher, image cache, background metadata job, scan_and_match example.
+
 ## [0.0.3] - 2026-12-09
 
 ### Added
