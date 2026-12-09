@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.0.9] - 2026-12-10
+
+### Added
+- M8 (foundation): AndroidSource SAF file source in core, mobile bottom-nav
+  layout, docs/ANDROID.md, R8 keep rules. `tauri android init` still needs
+  a JDK/Android SDK machine (see docs/ANDROID.md).
+
 ## [0.0.8] - 2026-12-10
 
 ### Added
