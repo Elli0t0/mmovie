@@ -21,8 +21,8 @@ export default function App() {
   }, [qc]);
   return (
     <HashRouter>
-      <div className="flex h-screen bg-bg text-text">
-        <nav className="w-48 shrink-0 space-y-1 border-r border-border p-4">
+      <div className="app-shell flex h-screen bg-bg text-text">
+        <nav className="app-nav w-48 shrink-0 space-y-1 border-r border-border p-4">
           <div className="mb-6 px-3 text-lg font-semibold">mmovie</div>
           <NavLink to="/" className={linkClass}>Home</NavLink>
           <NavLink to="/library" className={linkClass}>Library</NavLink>

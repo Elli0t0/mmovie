@@ -90,3 +90,63 @@ mod tests {
         assert_eq!(files[1].size, 2);
     }
 }
+
+/// Android SAF source: entries come from the Kotlin plugin's listVideos
+/// (content:// URIs are opaque locations). Filters to video extensions and
+/// sorts like FsSource so the indexer behaves identically.
+pub struct AndroidSource {
+    pub entries: Vec<RawFile>,
+}
+
+impl FileSource for AndroidSource {
+    fn list(&self) -> Result<Vec<RawFile>> {
+        let mut out: Vec<RawFile> = self
+            .entries
+            .iter()
+            .filter(|e| {
+                let name = e.relative_path.rsplit('/').next().unwrap_or("");
+                name.rsplit('.')
+                    .next()
+                    .map(|ext| VIDEO_EXTS.contains(&ext.to_ascii_lowercase().as_str()))
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .collect();
+        out.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod android_tests {
+    use super::*;
+
+    #[test]
+    fn filters_and_sorts() {
+        let src = AndroidSource {
+            entries: vec![
+                RawFile {
+                    location: "content://x/2".into(),
+                    relative_path: "Movies/B.mkv".into(),
+                    size: 2,
+                    modified: 2,
+                },
+                RawFile {
+                    location: "content://x/1".into(),
+                    relative_path: "Movies/A.txt".into(),
+                    size: 1,
+                    modified: 1,
+                },
+                RawFile {
+                    location: "content://x/3".into(),
+                    relative_path: "Movies/A.MP4".into(),
+                    size: 3,
+                    modified: 3,
+                },
+            ],
+        };
+        let files = src.list().unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].relative_path, "Movies/A.MP4");
+    }
+}
