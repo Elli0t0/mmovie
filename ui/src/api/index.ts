@@ -68,3 +68,47 @@ export async function imageUrl(rel: string | null): Promise<string | null> {
   const dir = await dataDirPromise;
   return convertFileSrc(await join(dir, "images", rel));
 }
+
+export interface EpisodeRow {
+  id: number; season: number; episode: number;
+  name: string | null; overview: string | null; still_path: string | null;
+  runtime_min: number | null; file_id: number | null;
+  progress_seconds: number; duration_seconds: number; is_watched: boolean;
+}
+
+export interface TitleDetails {
+  title: Title;
+  episodes: EpisodeRow[];
+  file_id: number | null;
+  progress_seconds: number;
+  duration_seconds: number;
+  is_watched: boolean;
+  rating: number | null;
+  notes: string | null;
+  favorite: boolean;
+  collection_ids: number[];
+}
+
+export interface Collection {
+  id: number; name: string; title_ids: number[];
+}
+
+export interface TmdbHit { id: number; title: string | null; year: number | null; }
+
+export const api2 = {
+  getDetails: (titleId: number) =>
+    invoke<TitleDetails | null>("get_details", { titleId }),
+  setUserData: (titleId: number, rating: number | null, notes: string | null, favorite: boolean) =>
+    invoke<void>("set_user_data", { titleId, rating, notes, favorite }),
+  setFileWatched: (fileId: number, watched: boolean) =>
+    invoke<void>("set_file_watched", { fileId, watched }),
+  listCollections: () => invoke<Collection[]>("list_collections"),
+  createCollection: (name: string) => invoke<number>("create_collection", { name }),
+  deleteCollection: (id: number) => invoke<void>("delete_collection", { id }),
+  setCollectionItem: (collectionId: number, titleId: number, present: boolean) =>
+    invoke<void>("set_collection_item", { collectionId, titleId, present }),
+  searchTmdb: (kind: string, query: string) =>
+    invoke<TmdbHit[]>("search_tmdb", { kind, query }),
+  fixMatch: (titleId: number, tmdbId: number) =>
+    invoke<void>("fix_match", { titleId, tmdbId }),
+};

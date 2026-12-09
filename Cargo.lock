@@ -2026,17 +2026,18 @@ dependencies = [
 
 [[package]]
 name = "mmovie"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "mmovie-core",
  "rusqlite",
+ "serde",
  "tauri",
  "tauri-build",
 ]
 
 [[package]]
 name = "mmovie-core"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "regex",
  "reqwest",

@@ -204,3 +204,101 @@ pub async fn enrich_pending(
     }
     Ok(matched)
 }
+
+/// Apply a user-chosen TMDB match ("Fix match" dialog).
+pub async fn apply_manual_match(
+    db: &Arc<Mutex<Connection>>,
+    tmdb: &Tmdb,
+    images: &ImageCache,
+    title_id: i64,
+    tmdb_id: i64,
+) -> Result<()> {
+    let kind: String = {
+        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+        conn.query_row(
+            "SELECT kind FROM titles WHERE id = ?1",
+            params![title_id],
+            |r| r.get(0),
+        )?
+    };
+    if kind == "series" {
+        let d = tmdb.tv_details(tmdb_id).await?;
+        let poster = match &d.poster_path {
+            Some(p) => images
+                .ensure(tmdb.http(), "posters", p)
+                .await
+                .ok()
+                .flatten(),
+            None => None,
+        };
+        let backdrop = match &d.backdrop_path {
+            Some(p) => images
+                .ensure(tmdb.http(), "backdrops", p)
+                .await
+                .ok()
+                .flatten(),
+            None => None,
+        };
+        let genres: Vec<&str> = d.genres.iter().map(|g| g.name.as_str()).collect();
+        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+        conn.execute(
+            "UPDATE titles SET tmdb_id=?1, title=?2, original_title=?3, overview=?4, \
+             tagline=?5, runtime_min=?6, genres=?7, cast_json=?8, tmdb_rating=?9, \
+             poster_path=?10, backdrop_path=?11, match_status='manual' WHERE id=?12",
+            params![
+                d.id,
+                d.name,
+                d.original_name,
+                d.overview,
+                d.tagline,
+                d.episode_run_time.first(),
+                serde_json::to_string(&genres).unwrap_or_default(),
+                cast_json(&d.credits.cast),
+                d.vote_average,
+                poster,
+                backdrop,
+                title_id
+            ],
+        )?;
+    } else {
+        let d = tmdb.movie_details(tmdb_id).await?;
+        let poster = match &d.poster_path {
+            Some(p) => images
+                .ensure(tmdb.http(), "posters", p)
+                .await
+                .ok()
+                .flatten(),
+            None => None,
+        };
+        let backdrop = match &d.backdrop_path {
+            Some(p) => images
+                .ensure(tmdb.http(), "backdrops", p)
+                .await
+                .ok()
+                .flatten(),
+            None => None,
+        };
+        let genres: Vec<&str> = d.genres.iter().map(|g| g.name.as_str()).collect();
+        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+        conn.execute(
+            "UPDATE titles SET tmdb_id=?1, title=?2, original_title=?3, overview=?4, \
+             tagline=?5, runtime_min=?6, genres=?7, cast_json=?8, tmdb_rating=?9, \
+             poster_path=?10, backdrop_path=?11, match_status='manual' WHERE id=?12",
+            params![
+                d.id,
+                d.title,
+                d.original_title,
+                d.overview,
+                d.tagline,
+                d.runtime,
+                serde_json::to_string(&genres).unwrap_or_default(),
+                cast_json(&d.credits.cast),
+                d.vote_average,
+                poster,
+                backdrop,
+                title_id
+            ],
+        )?;
+    }
+    Ok(())
+}

@@ -29,6 +29,15 @@ pub fn run() {
             commands::list_titles,
             commands::get_settings,
             commands::set_settings,
+            commands::get_details,
+            commands::set_user_data,
+            commands::set_file_watched,
+            commands::list_collections,
+            commands::create_collection,
+            commands::delete_collection,
+            commands::set_collection_item,
+            commands::search_tmdb,
+            commands::fix_match,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {
