@@ -1,9 +1,36 @@
 //! Thin Tauri shell. All business logic lives in `mmovie-core`;
 //! this crate only converts between Tauri commands and core calls.
 
+mod commands;
+mod state;
+
+use state::AppState;
+use std::sync::{Arc, Mutex};
+use tauri::Manager;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let result = tauri::Builder::default().run(tauri::generate_context!());
+    let result = tauri::Builder::default()
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+            let conn = mmovie_core::db::open(&data_dir.join("mmovie.db"))
+                .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
+            app.manage(AppState {
+                db: Arc::new(Mutex::new(conn)),
+                images_dir: data_dir.join("images"),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::list_libraries,
+            commands::add_library,
+            commands::scan_library,
+            commands::list_titles,
+            commands::get_settings,
+            commands::set_settings,
+        ])
+        .run(tauri::generate_context!());
     if let Err(err) = result {
         eprintln!("error while running mmovie: {err}");
     }
