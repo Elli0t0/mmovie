@@ -769,6 +769,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "errno"
+version = "0.3.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "event-listener"
 version = "5.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1726,7 +1736,7 @@ dependencies = [
  "jni-sys 0.3.1",
  "log",
  "thiserror 1.0.69",
- "walkdir",
+ "walkdir 2.5.1",
  "windows-sys 0.45.0",
 ]
 
@@ -1743,7 +1753,7 @@ dependencies = [
  "log",
  "simd_cesu8",
  "thiserror 2.0.21",
- "walkdir",
+ "walkdir 2.5.1",
  "windows-link 0.2.1",
 ]
 
@@ -1913,6 +1923,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4d9aae57673c1a235149777a74d152f3210ebd3e3b13346d2cdb6809e566bd3c"
 
 [[package]]
+name = "linux-raw-sys"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
 name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2004,7 +2020,7 @@ dependencies = [
 
 [[package]]
 name = "mmovie"
-version = "0.0.1"
+version = "0.0.3"
 dependencies = [
  "mmovie-core",
  "tauri",
@@ -2013,7 +2029,7 @@ dependencies = [
 
 [[package]]
 name = "mmovie-core"
-version = "0.0.1"
+version = "0.0.3"
 dependencies = [
  "regex",
  "reqwest",
@@ -2021,7 +2037,9 @@ dependencies = [
  "rusqlite_migration",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
+ "walkdir 3.1.0",
 ]
 
 [[package]]
@@ -2828,6 +2846,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustix"
+version = "1.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+dependencies = [
+ "bitflags",
+ "errno",
+ "libc",
+ "linux-raw-sys",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "rustls"
 version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3557,7 +3588,7 @@ dependencies = [
  "strsim",
  "tauri-utils",
  "tauri-winres",
- "walkdir",
+ "walkdir 2.5.1",
 ]
 
 [[package]]
@@ -3581,7 +3612,7 @@ dependencies = [
  "tauri-utils",
  "thiserror 2.0.21",
  "uuid",
- "walkdir",
+ "walkdir 2.5.1",
 ]
 
 [[package]]
@@ -3683,7 +3714,7 @@ dependencies = [
  "url",
  "urlpattern",
  "uuid",
- "walkdir",
+ "walkdir 2.5.1",
 ]
 
 [[package]]
@@ -3695,6 +3726,19 @@ dependencies = [
  "dunce",
  "embed-resource",
  "toml",
+]
+
+[[package]]
+name = "tempfile"
+version = "3.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+dependencies = [
+ "fastrand",
+ "getrandom 0.4.4",
+ "once_cell",
+ "rustix",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4099,6 +4143,18 @@ checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
 dependencies = [
  "same-file",
  "winapi-util",
+]
+
+[[package]]
+name = "walkdir"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6897e18abc193f58aec41069822e567ed64bd0a906f9fcf8165cc6e64c0f4ed7"
+dependencies = [
+ "cc",
+ "libc",
+ "same-file",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

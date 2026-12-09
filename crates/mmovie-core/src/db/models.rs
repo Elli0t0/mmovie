@@ -1,0 +1,55 @@
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Library {
+    pub id: i64,
+    pub location: String,
+    pub label: Option<String>,
+    pub added_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Title {
+    pub id: i64,
+    pub kind: String,
+    pub title: String,
+    pub original_title: Option<String>,
+    pub year: Option<i64>,
+    pub tmdb_id: Option<i64>,
+    pub overview: Option<String>,
+    pub tagline: Option<String>,
+    pub runtime_min: Option<i64>,
+    pub genres: Option<String>,
+    pub cast_json: Option<String>,
+    pub tmdb_rating: Option<f64>,
+    pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
+    pub match_status: String,
+    pub added_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Episode {
+    pub id: i64,
+    pub series_id: i64,
+    pub season: i64,
+    pub episode: i64,
+    pub name: Option<String>,
+    pub overview: Option<String>,
+    pub still_path: Option<String>,
+    pub runtime_min: Option<i64>,
+    pub air_date: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MediaFile {
+    pub id: i64,
+    pub library_id: i64,
+    pub location: String,
+    pub rel_path: String,
+    pub size: i64,
+    pub modified: i64,
+    pub title_id: Option<i64>,
+    pub episode_id: Option<i64>,
+    pub missing: bool,
+}
