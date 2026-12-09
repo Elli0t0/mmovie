@@ -1,0 +1,34 @@
+# Maintainer: Elli0t0
+pkgname=mmovie
+pkgver=0.0.8
+pkgrel=1
+pkgdesc="Offline-first local movie and TV library"
+arch=('x86_64')
+url="https://github.com/Elli0t0/mmovie"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'mpv')
+makedepends=('rust' 'cargo' 'nodejs' 'npm')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/Elli0t0/mmovie/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  npm --prefix ui ci
+  npm --prefix ui run build
+  cargo build --release -p mmovie
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/mmovie "$pkgdir/usr/bin/mmovie"
+  install -Dm644 src-tauri/icons/icon.png \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps/mmovie.png"
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/mmovie.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=mmovie
+Exec=mmovie
+Icon=mmovie
+Categories=AudioVideo;Video;
+DESKTOP
+}
