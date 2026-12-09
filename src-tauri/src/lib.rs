@@ -38,6 +38,8 @@ pub fn run() {
             commands::set_collection_item,
             commands::search_tmdb,
             commands::fix_match,
+            commands::continue_watching,
+            commands::play_file,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {

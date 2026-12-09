@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api2, imageUrl, type TmdbHit } from "../api";
+import { api2, api3, imageUrl, type TmdbHit } from "../api";
 
 export default function Details() {
   const { id } = useParams();
@@ -80,6 +80,14 @@ export default function Details() {
             >
               {data.favorite ? "★ Favorite" : "☆ Favorite"}
             </button>
+            {data.file_id != null && (
+              <button
+                className="rounded-panel bg-accent px-4 py-1 text-sm text-white"
+                onClick={() => api3.playFile(data.file_id!)}
+              >
+                {data.progress_seconds > 30 && !data.is_watched ? "▶ Resume" : "▶ Play"}
+              </button>
+            )}
             {data.file_id != null && (
               <button
                 className="rounded-panel bg-surface px-3 py-1 text-sm"
@@ -197,6 +205,14 @@ export default function Details() {
                   {String(e.episode).padStart(2, "0")} {e.name ?? ""}
                   {e.file_id == null && <span className="text-muted"> (no file)</span>}
                 </span>
+                {e.file_id != null && (
+                  <button
+                    className="text-accent"
+                    onClick={() => api3.playFile(e.file_id!)}
+                  >
+                    ▶
+                  </button>
+                )}
                 {e.file_id != null && (
                   <button
                     className={e.is_watched ? "text-success" : "text-muted"}

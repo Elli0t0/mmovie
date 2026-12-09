@@ -288,3 +288,45 @@ pub async fn fix_match(
         .await
         .map_err(err)
 }
+
+#[tauri::command]
+pub fn continue_watching(state: State<'_, AppState>) -> Result<Vec<queries::ContinueItem>, String> {
+    queries::continue_watching(&state.lock_db()).map_err(err)
+}
+
+#[cfg(unix)]
+#[tauri::command]
+pub async fn play_file(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    file_id: i64,
+) -> Result<(), String> {
+    use mmovie_core::player::{apply_progress, mpv_ipc, play_info};
+    let (location, resume, player) = {
+        let conn = state.lock_db();
+        play_info(&conn, file_id).map_err(err)?
+    };
+    let db = state.db.clone();
+    tauri::async_runtime::spawn(async move {
+        let req = mpv_ipc::PlayRequest {
+            mpv_bin: player,
+            location,
+            start_secs: resume,
+        };
+        let _ = mpv_ipc::play(req, |p| {
+            if let Ok(conn) = db.lock() {
+                let _ = apply_progress(&conn, file_id, p);
+            }
+        })
+        .await;
+        let _ = app.emit("playback-ended", file_id);
+    });
+    Ok(())
+}
+
+#[cfg(not(unix))]
+#[tauri::command]
+pub async fn play_file(file_id: i64) -> Result<(), String> {
+    let _ = file_id;
+    Err("playback not available on this platform yet".into())
+}
