@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.0.8] - 2026-12-10
+
+### Added
+- M7: library stats + image-cache management in Settings, "/" keyboard
+  shortcut for Library search, AppImage bundle config, Arch PKGBUILD,
+  docs/SIZE.md size report.
+
 ## [0.0.7] - 2026-12-10
 
 ### Added

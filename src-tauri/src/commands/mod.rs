@@ -330,3 +330,33 @@ pub async fn play_file(file_id: i64) -> Result<(), String> {
     let _ = file_id;
     Err("playback not available on this platform yet".into())
 }
+
+#[derive(serde::Serialize)]
+pub struct Stats {
+    pub movies: i64,
+    pub series: i64,
+    pub episodes: i64,
+    pub watched: i64,
+    pub cache_bytes: u64,
+}
+
+#[tauri::command]
+pub fn get_stats(state: State<'_, AppState>) -> Result<Stats, String> {
+    let conn = state.lock_db();
+    let count =
+        |sql: &str| -> Result<i64, String> { conn.query_row(sql, [], |r| r.get(0)).map_err(err) };
+    Ok(Stats {
+        movies: count("SELECT COUNT(*) FROM titles WHERE kind='movie'")?,
+        series: count("SELECT COUNT(*) FROM titles WHERE kind='series'")?,
+        episodes: count("SELECT COUNT(*) FROM episodes")?,
+        watched: count("SELECT COUNT(*) FROM watch_state WHERE is_watched=1")?,
+        cache_bytes: ImageCache::new(state.images_dir.clone()).size_bytes(),
+    })
+}
+
+#[tauri::command]
+pub fn clear_cache(state: State<'_, AppState>) -> Result<(), String> {
+    ImageCache::new(state.images_dir.clone())
+        .clear()
+        .map_err(err)
+}

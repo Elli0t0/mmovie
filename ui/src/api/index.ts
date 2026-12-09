@@ -124,3 +124,11 @@ export const api3 = {
   continueWatching: () => invoke<ContinueItem[]>("continue_watching"),
   playFile: (fileId: number) => invoke<void>("play_file", { fileId }),
 };
+
+export interface Stats {
+  movies: number; series: number; episodes: number; watched: number; cache_bytes: number;
+}
+export const api4 = {
+  getStats: () => invoke<Stats>("get_stats"),
+  clearCache: () => invoke<void>("clear_cache"),
+};

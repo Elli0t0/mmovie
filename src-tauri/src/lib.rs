@@ -40,6 +40,8 @@ pub fn run() {
             commands::fix_match,
             commands::continue_watching,
             commands::play_file,
+            commands::get_stats,
+            commands::clear_cache,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {

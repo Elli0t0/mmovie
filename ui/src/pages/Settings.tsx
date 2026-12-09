@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../api";
+import { api, api4 } from "../api";
 
 export default function Settings() {
   const qc = useQueryClient();
@@ -10,6 +10,7 @@ export default function Settings() {
     queryKey: ["libraries"],
     queryFn: api.listLibraries,
   });
+  const stats = useQuery({ queryKey: ["stats"], queryFn: api4.getStats });
   const settings = useQuery({
     queryKey: ["settings"],
     queryFn: api.getSettings,
@@ -117,6 +118,23 @@ export default function Settings() {
       {message && <p className="text-sm text-muted">{message}</p>}
 
       <section className="text-sm text-muted">
+      <section className="mt-8">
+        <h2 className="mb-2 font-medium">Library stats</h2>
+        {stats.data && (
+          <p className="text-sm text-muted">
+            {stats.data.movies} movies · {stats.data.series} series ·{" "}
+            {stats.data.episodes} episodes · {stats.data.watched} watched ·
+            image cache {(stats.data.cache_bytes / 1048576).toFixed(1)} MB
+          </p>
+        )}
+        <button
+          className="mt-2 rounded-panel bg-surface px-3 py-1 text-sm"
+          onClick={() => api4.clearCache().then(() => qc.invalidateQueries())}
+        >
+          Clear image cache
+        </button>
+      </section>
+
         <h2 className="mb-2 font-medium text-text">About</h2>
         <p>
           This product uses the TMDB API but is not endorsed or certified by
