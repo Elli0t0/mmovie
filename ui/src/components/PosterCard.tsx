@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { imageUrl, type Title } from "../api";
 
 export default function PosterCard({ title }: { title: Title }) {
@@ -14,7 +15,7 @@ export default function PosterCard({ title }: { title: Title }) {
   }, [title.poster_path]);
 
   return (
-    <div className="w-full">
+    <Link to={`/title/${title.id}`} className="block w-full">
       <div className="aspect-[2/3] overflow-hidden rounded-card bg-surface">
         {src ? (
           <img src={src} alt={title.title} className="h-full w-full object-cover" />
@@ -29,6 +30,6 @@ export default function PosterCard({ title }: { title: Title }) {
         {title.year ?? ""}
         {title.tmdb_rating ? ` · ★ ${title.tmdb_rating.toFixed(1)}` : ""}
       </div>
-    </div>
+    </Link>
   );
 }

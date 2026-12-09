@@ -172,3 +172,119 @@ pub fn set_settings(
     }
     Ok(())
 }
+
+#[tauri::command]
+pub fn get_details(
+    state: State<'_, AppState>,
+    title_id: i64,
+) -> Result<Option<queries::TitleDetails>, String> {
+    queries::get_title_details(&state.lock_db(), title_id).map_err(err)
+}
+
+#[tauri::command]
+pub fn set_user_data(
+    state: State<'_, AppState>,
+    title_id: i64,
+    rating: Option<f64>,
+    notes: Option<String>,
+    favorite: bool,
+) -> Result<(), String> {
+    queries::set_user_data(
+        &state.lock_db(),
+        title_id,
+        rating,
+        notes.as_deref(),
+        favorite,
+    )
+    .map_err(err)
+}
+
+#[tauri::command]
+pub fn set_file_watched(
+    state: State<'_, AppState>,
+    file_id: i64,
+    watched: bool,
+) -> Result<(), String> {
+    queries::set_file_watched(&state.lock_db(), file_id, watched).map_err(err)
+}
+
+#[tauri::command]
+pub fn list_collections(state: State<'_, AppState>) -> Result<Vec<queries::Collection>, String> {
+    queries::list_collections(&state.lock_db()).map_err(err)
+}
+
+#[tauri::command]
+pub fn create_collection(state: State<'_, AppState>, name: String) -> Result<i64, String> {
+    queries::create_collection(&state.lock_db(), &name).map_err(err)
+}
+
+#[tauri::command]
+pub fn delete_collection(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    queries::delete_collection(&state.lock_db(), id).map_err(err)
+}
+
+#[tauri::command]
+pub fn set_collection_item(
+    state: State<'_, AppState>,
+    collection_id: i64,
+    title_id: i64,
+    present: bool,
+) -> Result<(), String> {
+    queries::set_collection_item(&state.lock_db(), collection_id, title_id, present).map_err(err)
+}
+
+fn tmdb_from_settings(state: &AppState) -> Result<Tmdb, String> {
+    let conn = state.lock_db();
+    let token = settings::get(&conn, "tmdb_token")
+        .map_err(err)?
+        .filter(|t| !t.is_empty())
+        .ok_or("TMDB token not set")?;
+    let lang = settings::get(&conn, "tmdb_language")
+        .map_err(err)?
+        .unwrap_or_else(|| "en-US".into());
+    let proxy = settings::get(&conn, "proxy_url").map_err(err)?;
+    Tmdb::new(&token, &lang, proxy.as_deref()).map_err(err)
+}
+
+#[derive(serde::Serialize)]
+pub struct TmdbHit {
+    pub id: i64,
+    pub title: Option<String>,
+    pub year: Option<u16>,
+}
+
+#[tauri::command]
+pub async fn search_tmdb(
+    state: State<'_, AppState>,
+    kind: String,
+    query: String,
+) -> Result<Vec<TmdbHit>, String> {
+    let tmdb = tmdb_from_settings(&state)?;
+    let hits = if kind == "series" {
+        tmdb.search_tv(&query, None).await
+    } else {
+        tmdb.search_movie(&query, None).await
+    }
+    .map_err(err)?;
+    Ok(hits
+        .into_iter()
+        .map(|h| TmdbHit {
+            year: h.year(),
+            id: h.id,
+            title: h.title,
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn fix_match(
+    state: State<'_, AppState>,
+    title_id: i64,
+    tmdb_id: i64,
+) -> Result<(), String> {
+    let tmdb = tmdb_from_settings(&state)?;
+    let images = ImageCache::new(state.images_dir.clone());
+    mmovie_core::metadata::apply_manual_match(&state.db, &tmdb, &images, title_id, tmdb_id)
+        .await
+        .map_err(err)
+}
