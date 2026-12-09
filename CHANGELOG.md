@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.0.2] - 2026-12-09
+
+### Added
+- M1: filename parser (movie/episode, SxxExx, 1x02, season folders,
+  year-in-title cases) with 30 tests; core error type.
+
 ## [0.0.1] - 2026-12-09
 
 ### Added
