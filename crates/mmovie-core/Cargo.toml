@@ -1,0 +1,8 @@
+[package]
+name = "mmovie-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure Rust core library for mmovie (no Tauri dependency)"
+
+[dependencies]

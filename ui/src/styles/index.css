@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+/* Design tokens: flat, solid, dark. No blur / glass / translucent panels. */
+@theme {
+  --color-bg: #0e0e10;
+  --color-surface: #17171a;
+  --color-surface-2: #1f1f24;
+  --color-border: #2a2a30;
+  --color-text: #ededf0;
+  --color-muted: #9a9aa5;
+  --color-accent: #5b8cff;
+  --color-success: #3dd68c;
+  --color-danger: #ff5c5c;
+  --radius-card: 8px;
+  --radius-panel: 10px;
+  --font-sans: "Inter", system-ui, sans-serif;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+}

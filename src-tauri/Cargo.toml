@@ -1,0 +1,17 @@
+[package]
+name = "mmovie"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "mmovie - local-first media library"
+
+[lib]
+name = "mmovie_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+mmovie-core = { path = "../crates/mmovie-core" }
