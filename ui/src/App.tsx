@@ -1,4 +1,7 @@
+import { useEffect } from "react";
 import { HashRouter, NavLink, Route, Routes } from "react-router-dom";
+import { listen } from "@tauri-apps/api/event";
+import { useQueryClient } from "@tanstack/react-query";
 import Home from "./pages/Home";
 import Library from "./pages/Library";
 import Settings from "./pages/Settings";
@@ -9,6 +12,13 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
   `block rounded-panel px-3 py-2 text-sm ${isActive ? "bg-surface-2 text-text" : "text-muted"}`;
 
 export default function App() {
+  const qc = useQueryClient();
+  useEffect(() => {
+    const un = listen("playback-ended", () => qc.invalidateQueries());
+    return () => {
+      un.then((f) => f());
+    };
+  }, [qc]);
   return (
     <HashRouter>
       <div className="flex h-screen bg-bg text-text">

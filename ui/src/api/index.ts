@@ -112,3 +112,15 @@ export const api2 = {
   fixMatch: (titleId: number, tmdbId: number) =>
     invoke<void>("fix_match", { titleId, tmdbId }),
 };
+
+export interface ContinueItem {
+  file_id: number; title_id: number; title: string;
+  poster_path: string | null; backdrop_path: string | null;
+  season: number | null; episode: number | null;
+  progress_seconds: number; duration_seconds: number; last_played_at: number;
+}
+
+export const api3 = {
+  continueWatching: () => invoke<ContinueItem[]>("continue_watching"),
+  playFile: (fileId: number) => invoke<void>("play_file", { fileId }),
+};

@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.0.7] - 2026-12-10
+
+### Added
+- M6: Linux mpv playback with JSON IPC progress tracking, resume,
+  watched rules, Continue Watching (in-progress + next episode).
+
 ## [0.0.6] - 2026-12-10
 
 ### Added

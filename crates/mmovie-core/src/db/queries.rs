@@ -292,3 +292,168 @@ pub fn set_collection_item(
     }
     Ok(())
 }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ContinueItem {
+    pub file_id: i64,
+    pub title_id: i64,
+    pub title: String,
+    pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
+    pub season: Option<i64>,
+    pub episode: Option<i64>,
+    pub progress_seconds: f64,
+    pub duration_seconds: f64,
+    pub last_played_at: i64,
+}
+
+/// Continue Watching: in-progress items merged with next-up episodes.
+pub fn continue_watching(conn: &Connection) -> Result<Vec<ContinueItem>> {
+    let mut items = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT f.id, t.id, t.title, t.poster_path, t.backdrop_path, \
+             e.season, e.episode, w.progress_seconds, w.duration_seconds, \
+             COALESCE(w.last_played_at,0) \
+             FROM watch_state w \
+             JOIN files f ON f.id = w.file_id AND f.missing = 0 \
+             LEFT JOIN episodes e ON e.id = f.episode_id \
+             JOIN titles t ON t.id = COALESCE(f.title_id, e.series_id) \
+             WHERE w.is_watched = 0 AND w.progress_seconds > 30 \
+             ORDER BY w.last_played_at DESC LIMIT 20",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(ContinueItem {
+                file_id: r.get(0)?,
+                title_id: r.get(1)?,
+                title: r.get(2)?,
+                poster_path: r.get(3)?,
+                backdrop_path: r.get(4)?,
+                season: r.get(5)?,
+                episode: r.get(6)?,
+                progress_seconds: r.get(7)?,
+                duration_seconds: r.get(8)?,
+                last_played_at: r.get(9)?,
+            })
+        })?;
+        for row in rows {
+            items.push(row?);
+        }
+    }
+    {
+        // Next-up: series whose most recently played episode is watched.
+        let mut stmt = conn.prepare(
+            "WITH last_played AS ( \
+               SELECT e.series_id, e.season, e.episode, w.is_watched, w.last_played_at, \
+                      ROW_NUMBER() OVER (PARTITION BY e.series_id \
+                                         ORDER BY w.last_played_at DESC) AS rn \
+               FROM watch_state w \
+               JOIN files f ON f.id = w.file_id \
+               JOIN episodes e ON e.id = f.episode_id \
+               WHERE w.last_played_at IS NOT NULL \
+             ), candidates AS ( \
+               SELECT l.series_id, f.id AS file_id, e.season, e.episode, l.last_played_at, \
+                      ROW_NUMBER() OVER (PARTITION BY l.series_id \
+                                         ORDER BY e.season, e.episode) AS n \
+               FROM last_played l \
+               JOIN episodes e ON e.series_id = l.series_id AND e.season > 0 \
+                              AND (e.season, e.episode) > (l.season, l.episode) \
+               JOIN files f ON f.episode_id = e.id AND f.missing = 0 \
+               WHERE l.rn = 1 AND l.is_watched = 1 \
+             ) \
+             SELECT c.file_id, t.id, t.title, t.poster_path, t.backdrop_path, \
+                    c.season, c.episode, c.last_played_at \
+             FROM candidates c JOIN titles t ON t.id = c.series_id WHERE c.n = 1",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(ContinueItem {
+                file_id: r.get(0)?,
+                title_id: r.get(1)?,
+                title: r.get(2)?,
+                poster_path: r.get(3)?,
+                backdrop_path: r.get(4)?,
+                season: r.get(5)?,
+                episode: r.get(6)?,
+                progress_seconds: 0.0,
+                duration_seconds: 0.0,
+                last_played_at: r.get::<_, Option<i64>>(7)?.unwrap_or(0),
+            })
+        })?;
+        for row in rows {
+            items.push(row?);
+        }
+    }
+    items.sort_by_key(|i| std::cmp::Reverse(i.last_played_at));
+    items.truncate(20);
+    Ok(items)
+}
+
+#[cfg(test)]
+mod continue_tests {
+    use super::*;
+    use crate::db::open_in_memory;
+
+    fn setup() -> Connection {
+        let conn = open_in_memory().unwrap();
+        add_library(&conn, "/tmp", None).unwrap();
+        conn.execute(
+            "INSERT INTO titles (kind,title) VALUES ('series','Show')",
+            [],
+        )
+        .unwrap();
+        conn
+    }
+    fn add_ep(conn: &Connection, season: i64, ep: i64, watched: bool, progress: f64, played: i64) {
+        conn.execute(
+            "INSERT INTO episodes (series_id,season,episode) VALUES (1,?1,?2)",
+            params![season, ep],
+        )
+        .unwrap();
+        let eid = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO files (library_id,location,rel_path,size,modified,episode_id) \
+             VALUES (1,?1,?1,1,1,?2)",
+            params![format!("/tmp/s{season}e{ep}.mkv"), eid],
+        )
+        .unwrap();
+        let fid = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO watch_state (file_id,progress_seconds,duration_seconds,is_watched,last_played_at) \
+             VALUES (?1,?2,3600,?3,?4)",
+            params![fid, progress, watched as i64, played],
+        ).unwrap();
+    }
+
+    #[test]
+    fn next_up_after_finished_episode() {
+        let conn = setup();
+        add_ep(&conn, 1, 1, true, 0.0, 100);
+        add_ep(&conn, 1, 2, false, 0.0, 0);
+        // remove watch row for ep2 so it is simply next
+        conn.execute("DELETE FROM watch_state WHERE last_played_at=0", [])
+            .unwrap();
+        let items = continue_watching(&conn).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].season, items[0].episode), (Some(1), Some(2)));
+    }
+
+    #[test]
+    fn mid_episode_is_continue_not_next() {
+        let conn = setup();
+        add_ep(&conn, 1, 1, false, 600.0, 100);
+        add_ep(&conn, 1, 2, false, 0.0, 0);
+        conn.execute("DELETE FROM watch_state WHERE last_played_at=0", [])
+            .unwrap();
+        let items = continue_watching(&conn).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].episode, Some(1));
+        assert_eq!(items[0].progress_seconds, 600.0);
+    }
+
+    #[test]
+    fn finished_series_no_next() {
+        let conn = setup();
+        add_ep(&conn, 1, 1, true, 0.0, 100);
+        assert!(continue_watching(&conn).unwrap().is_empty());
+    }
+}

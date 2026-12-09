@@ -8,6 +8,7 @@ pub mod images;
 pub mod indexer;
 pub mod metadata;
 pub mod parser;
+pub mod player;
 pub mod scanner;
 pub mod settings;
 pub mod tmdb;
