@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.0.5] - 2026-12-10
+
+### Added
+- M4: Tauri commands (libraries, scan, titles, settings), asset-protocol
+  image serving, Home/Library/Settings UI with virtualised grid.
+
 ## [0.0.4] - 2026-12-09
 
 ### Added
