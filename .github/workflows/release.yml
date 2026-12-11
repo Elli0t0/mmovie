@@ -98,9 +98,8 @@ jobs:
           npm --prefix ui ci
           npm --prefix ui run build
       - name: Init and build Android APK
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
         run: |
+          export NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
           cargo install tauri-cli --version '^2' --locked
           cargo tauri android init
           cargo tauri android build --apk --target aarch64
