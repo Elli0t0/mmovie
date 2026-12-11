@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -34,9 +35,9 @@ class MmoviePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     @ActivityCallback
-    fun pickFolderResult(invoke: Invoke, resultCode: Int, data: Intent?) {
-        val uri = data?.data
-        if (resultCode != Activity.RESULT_OK || uri == null) {
+    fun pickFolderResult(invoke: Invoke, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
             invoke.reject("cancelled")
             return
         }
