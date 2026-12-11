@@ -1,7 +1,22 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api2, api3, imageUrl, type TmdbHit } from "../api";
+import { androidPlay, api, api2, api3, imageUrl, isAndroid, type TmdbHit } from "../api";
+
+async function playAndroid(fileId: number, progressSeconds: number) {
+  const [location, settings] = await Promise.all([
+    androidPlay.fileLocation(fileId),
+    api.getSettings(),
+  ]);
+  await androidPlay.play(
+    location,
+    settings.player_android_package ?? "",
+    Math.max(0, progressSeconds - 5) * 1000,
+  );
+  if (window.confirm("Mark as watched?")) {
+    await api2.setFileWatched(fileId, true);
+  }
+}
 
 export default function Details() {
   const { id } = useParams();
@@ -83,7 +98,7 @@ export default function Details() {
             {data.file_id != null && (
               <button
                 className="rounded-panel bg-accent px-4 py-1 text-sm text-white"
-                onClick={() => api3.playFile(data.file_id!)}
+                onClick={() => isAndroid ? void playAndroid(data.file_id!, data.progress_seconds) : api3.playFile(data.file_id!)}
               >
                 {data.progress_seconds > 30 && !data.is_watched ? "▶ Resume" : "▶ Play"}
               </button>
@@ -208,7 +223,7 @@ export default function Details() {
                 {e.file_id != null && (
                   <button
                     className="text-accent"
-                    onClick={() => api3.playFile(e.file_id!)}
+                    onClick={() => isAndroid ? void playAndroid(e.file_id!, e.progress_seconds ?? 0) : api3.playFile(e.file_id!)}
                   >
                     ▶
                   </button>

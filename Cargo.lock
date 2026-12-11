@@ -2026,7 +2026,7 @@ dependencies = [
 
 [[package]]
 name = "mmovie"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "mmovie-core",
  "rusqlite",
@@ -2037,7 +2037,7 @@ dependencies = [
 
 [[package]]
 name = "mmovie-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "regex",
  "reqwest",

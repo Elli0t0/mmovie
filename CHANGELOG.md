@@ -5,6 +5,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.1.1] - 2026-12-12
+
+### Added
+- Step 1 (real M8, accepted on device 2026-12-12: 12 movies, 34 series,
+  409 episodes scanned): Kotlin SAF plugin pickFolder/listVideos,
+  AndroidSource wired into scanning, Choose folder button on Android.
+- Step 2 (real M9): plugin `play` (ACTION_VIEW, grant-read, optional
+  player package, resume extras), Play/Resume on Android, fallback
+  "Mark as watched?" prompt after returning from the player.
+  Per-player progress return still unverified.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

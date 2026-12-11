@@ -147,3 +147,12 @@ export const androidApi = {
   scanEntries: (libraryId: number, entries: RawFileEntry[]) =>
     invoke<IndexStats>("scan_library_entries", { libraryId, entries }),
 };
+
+export const androidPlay = {
+  play: (uri: string, packageName: string, resumeMs: number) =>
+    invoke<{ resultCode: number }>("plugin:mmovie-android|play", {
+      uri, packageName, resumeMs,
+    }),
+  fileLocation: (fileId: number) =>
+    invoke<string>("get_file_location", { fileId }),
+};
