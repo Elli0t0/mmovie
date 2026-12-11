@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.0.10] - 2026-12-10
+
+### Added
+- M9 (foundation): Android playback intent spec in core (ACTION_VIEW,
+  grant-read, chosen player package, resume ms), Android player picker in
+  Settings. Per-player progress extras remain unverified until device tests.
+
 ## [0.0.9] - 2026-12-10
 
 ### Added

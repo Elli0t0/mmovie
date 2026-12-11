@@ -1,3 +1,4 @@
+pub mod android;
 #[cfg(unix)]
 pub mod mpv_ipc;
 
