@@ -6,12 +6,18 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import kotlin.concurrent.thread
+
+@InvokeArg
+class ListVideosArgs {
+    var uri: String? = null
+}
 
 @TauriPlugin
 class MmoviePlugin(private val activity: Activity) : Plugin(activity) {
@@ -49,7 +55,7 @@ class MmoviePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun listVideos(invoke: Invoke) {
-        val treeUri = invoke.getString("uri")?.let { Uri.parse(it) }
+        val treeUri = invoke.parseArgs(ListVideosArgs::class.java).uri?.let { Uri.parse(it) }
         if (treeUri == null) {
             invoke.reject("uri required")
             return
