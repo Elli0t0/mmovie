@@ -12,7 +12,7 @@ use tauri::Manager;
 pub fn run() {
     let result = tauri::Builder::default()
         .plugin(
-            tauri::plugin::Builder::new("mmovie-android")
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("mmovie-android")
                 .setup(|_app, _api| {
                     #[cfg(target_os = "android")]
                     _api.register_android_plugin("io.github.elli0t0.mmovie", "MmoviePlugin")?;
