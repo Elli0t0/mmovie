@@ -10,4 +10,6 @@ panic abort, strip.
 | M7 | 0.0.8 | 359.7 kB | 110.8 kB | 13.4 kB | measure with `cargo build --release` + `cargo bloat --release` on Arch |
 
 Binary size is not measured in the dev VM (no WebKitGTK); measure on Arch
-and fill this table. Android APK size is reported at M9/M10.
+and fill this table. Android APK size pending the generated Android project.
+
+M10 (0.1.0): JS bundle ~360 kB (111 kB gzip). Binary/APK unmeasured in dev VM.
