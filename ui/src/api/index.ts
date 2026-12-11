@@ -132,3 +132,18 @@ export const api4 = {
   getStats: () => invoke<Stats>("get_stats"),
   clearCache: () => invoke<void>("clear_cache"),
 };
+
+export const isAndroid = /android/i.test(navigator.userAgent);
+
+export interface RawFileEntry {
+  location: string; relative_path: string; size: number; modified: number;
+}
+
+export const androidApi = {
+  pickFolder: () =>
+    invoke<{ uri: string }>("plugin:mmovie-android|pickFolder"),
+  listVideos: (uri: string) =>
+    invoke<{ files: RawFileEntry[] }>("plugin:mmovie-android|listVideos", { uri }),
+  scanEntries: (libraryId: number, entries: RawFileEntry[]) =>
+    invoke<IndexStats>("scan_library_entries", { libraryId, entries }),
+};

@@ -294,7 +294,7 @@ pub fn continue_watching(state: State<'_, AppState>) -> Result<Vec<queries::Cont
     queries::continue_watching(&state.lock_db()).map_err(err)
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 #[tauri::command]
 pub async fn play_file(
     app: tauri::AppHandle,
@@ -324,11 +324,11 @@ pub async fn play_file(
     Ok(())
 }
 
-#[cfg(not(unix))]
+#[cfg(any(not(unix), target_os = "android"))]
 #[tauri::command]
 pub async fn play_file(file_id: i64) -> Result<(), String> {
     let _ = file_id;
-    Err("playback not available on this platform yet".into())
+    Err("Android playback not implemented yet (Step 2)".into())
 }
 
 #[derive(serde::Serialize)]
@@ -359,4 +359,22 @@ pub fn clear_cache(state: State<'_, AppState>) -> Result<(), String> {
     ImageCache::new(state.images_dir.clone())
         .clear()
         .map_err(err)
+}
+
+/// Android scan: entries come from the Kotlin plugin's listVideos (SAF).
+#[tauri::command]
+pub async fn scan_library_entries(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    library_id: i64,
+    entries: Vec<mmovie_core::scanner::RawFile>,
+) -> Result<IndexStats, String> {
+    use mmovie_core::scanner::{AndroidSource, FileSource};
+    let files = AndroidSource { entries }.list().map_err(err)?;
+    let stats = {
+        let mut conn = state.lock_db();
+        index_files(&mut conn, library_id, &files).map_err(err)?
+    };
+    let _ = app.emit("scan-progress", ("indexed", files.len(), files.len()));
+    Ok(stats)
 }

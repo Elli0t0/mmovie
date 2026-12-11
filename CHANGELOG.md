@@ -22,9 +22,9 @@ Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 ## [0.0.9] - 2026-12-10
 
 ### Added
-- M8 (foundation): AndroidSource SAF file source in core, mobile bottom-nav
-  layout, docs/ANDROID.md, R8 keep rules. `tauri android init` still needs
-  a JDK/Android SDK machine (see docs/ANDROID.md).
+- M8 (foundation only, NOT complete): AndroidSource in core, mobile
+  bottom-nav layout, docs/ANDROID.md, R8 keep rules file (not yet applied).
+  No Kotlin plugin, no folder picking, no Android scan at this version.
 
 ## [0.0.8] - 2026-12-10
 

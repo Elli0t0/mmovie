@@ -11,6 +11,15 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let result = tauri::Builder::default()
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("mmovie-android")
+                .setup(|_app, _api| {
+                    #[cfg(target_os = "android")]
+                    _api.register_android_plugin("io.github.elli0t0.mmovie", "MmoviePlugin")?;
+                    Ok(())
+                })
+                .build(),
+        )
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
@@ -26,6 +35,7 @@ pub fn run() {
             commands::list_libraries,
             commands::add_library,
             commands::scan_library,
+            commands::scan_library_entries,
             commands::list_titles,
             commands::get_settings,
             commands::set_settings,

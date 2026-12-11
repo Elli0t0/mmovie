@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, api4 } from "../api";
+import { androidApi, api, api4, isAndroid } from "../api";
 
 export default function Settings() {
   const qc = useQueryClient();
@@ -27,6 +27,20 @@ export default function Settings() {
       setMessage(
         `Scan done: ${stats.added} added, ${stats.updated} updated, ${stats.missing} missing. Metadata fetching in background.`,
       );
+      qc.invalidateQueries();
+    },
+    onError: (e) => setMessage(String(e)),
+  });
+
+  const chooseFolder = useMutation({
+    mutationFn: async () => {
+      const { uri } = await androidApi.pickFolder();
+      const id = await api.addLibrary(uri);
+      const { files } = await androidApi.listVideos(uri);
+      return androidApi.scanEntries(id, files);
+    },
+    onSuccess: (stats) => {
+      setMessage(`Scan done: ${stats.added} added, ${stats.updated} updated, ${stats.missing} missing.`);
       qc.invalidateQueries();
     },
     onError: (e) => setMessage(String(e)),
@@ -71,6 +85,15 @@ export default function Settings() {
             </button>
           </div>
         ))}
+        {isAndroid ? (
+          <button
+            className="rounded-panel bg-accent px-4 py-2 text-sm text-white disabled:opacity-50"
+            disabled={chooseFolder.isPending}
+            onClick={() => chooseFolder.mutate()}
+          >
+            Choose folder
+          </button>
+        ) : (
         <div className="flex gap-2">
           <input
             value={folder}
@@ -86,6 +109,7 @@ export default function Settings() {
             Add &amp; scan
           </button>
         </div>
+        )}
       </section>
 
       <section>

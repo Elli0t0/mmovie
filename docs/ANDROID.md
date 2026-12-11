@@ -1,8 +1,11 @@
 # Android
 
-Status: foundation code ready; `tauri android init` NOT yet run — it needs
-a machine with JDK 17 + Android SDK/NDK, which the dev VM does not have.
-Run once on Arch (or in CI) and commit `src-tauri/gen/android`:
+Status: CI builds a signed arm64 APK (`.github/workflows/release.yml`
+runs `tauri android init` fresh each build; `src-tauri/gen/` is not
+committed). Folder picking/scanning via the Kotlin plugin
+(`plugins/tauri-plugin-mmovie-android`, copied into the generated project
+by CI) is Step 1 of the correction plan, unverified on device until tested.
+Local init on Arch:
 
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
