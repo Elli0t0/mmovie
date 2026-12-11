@@ -9,8 +9,29 @@ built-in player: Play launches an external player (mpv on Linux, an
 installed player app on Android) and tracks progress where the player
 allows it.
 
-Status: early development (M0 bootstrap). Linux (Arch) first, Android next.
+Status: 0.1.0. Linux (Arch) released, Android in progress.
 Windows/macOS/iOS are non-goals.
+
+## Install (Arch Linux)
+
+```bash
+git clone https://github.com/Elli0t0/mmovie.git
+cd mmovie/packaging/arch
+makepkg -si
+```
+
+This builds from source and installs with pacman, using the system
+`webkit2gtk-4.1`, `gtk3` and `mpv` packages. Update later with
+`git pull` in the clone and `makepkg -si` again.
+
+Other Linux distros: download the AppImage from the
+[latest release](https://github.com/Elli0t0/mmovie/releases/latest),
+then:
+
+```bash
+chmod +x mmovie_*_amd64.AppImage
+./mmovie_*_amd64.AppImage
+```
 
 ## Development (Arch Linux)
 
