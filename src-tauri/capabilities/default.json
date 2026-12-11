@@ -7,7 +7,7 @@
   ],
   "permissions": [
     "core:default",
-    "mmovie-android:allow-pick-folder",
-    "mmovie-android:allow-list-videos"
+    "mmovie-android:allow-pickFolder",
+    "mmovie-android:allow-listVideos"
   ]
 }
