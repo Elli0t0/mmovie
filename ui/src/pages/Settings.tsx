@@ -119,6 +119,24 @@ export default function Settings() {
 
       <section className="text-sm text-muted">
       <section className="mt-8">
+        <h2 className="mb-2 font-medium">Android player</h2>
+        <select
+          className="rounded-panel bg-surface px-3 py-2 text-sm"
+          value={settings.data?.player_android_package ?? ""}
+          onChange={(e) =>
+            api
+              .setSettings({ player_android_package: e.target.value })
+              .then(() => qc.invalidateQueries())
+          }
+        >
+          <option value="">System chooser</option>
+          <option value="is.xyz.mpv">mpv-android</option>
+          <option value="com.mxtech.videoplayer.ad">MX Player</option>
+          <option value="com.mxtech.videoplayer.pro">MX Player Pro</option>
+          <option value="org.videolan.vlc">VLC</option>
+        </select>
+      </section>
+      <section className="mt-8">
         <h2 className="mb-2 font-medium">Library stats</h2>
         {stats.data && (
           <p className="text-sm text-muted">
