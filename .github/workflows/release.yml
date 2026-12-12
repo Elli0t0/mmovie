@@ -106,6 +106,9 @@ jobs:
           cargo tauri android init
           mkdir -p src-tauri/gen/android/app/src/main/java/io/github/elli0t0/mmovie
           cp plugins/tauri-plugin-mmovie-android/android/src/main/java/io/github/elli0t0/mmovie/MmoviePlugin.kt src-tauri/gen/android/app/src/main/java/io/github/elli0t0/mmovie/
+          cp packaging/android/proguard-rules.pro src-tauri/gen/android/app/proguard-rules.pro
+          sed -i 's/isMinifyEnabled = false/isMinifyEnabled = true/; s/isShrinkResources = false/isShrinkResources = true/' src-tauri/gen/android/app/build.gradle.kts
+          grep -q 'isMinifyEnabled = true' src-tauri/gen/android/app/build.gradle.kts
           echo "${{ secrets.MMOVIE_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/mmovie-release.keystore"
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$RUNNER_TEMP/mmovie-release.keystore" "${{ secrets.MMOVIE_KEYSTORE_PASSWORD }}" "${{ secrets.MMOVIE_KEY_ALIAS }}" "${{ secrets.MMOVIE_KEY_PASSWORD }}" > src-tauri/gen/android/keystore.properties
           cargo tauri android build --apk --target aarch64
