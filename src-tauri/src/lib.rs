@@ -51,6 +51,8 @@ pub fn run() {
             commands::continue_watching,
             commands::play_file,
             commands::get_file_location,
+            commands::test_tmdb,
+            commands::remove_library,
             commands::get_stats,
             commands::clear_cache,
         ])
