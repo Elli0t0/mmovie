@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.1.3] - 2026-12-12
+
+### Fixed
+- Step 4 group 1: safe-area insets (titles no longer under the status
+  bar), Settings sections restructured as siblings (About spacing).
+
 ## [0.1.2] - 2026-12-12
 
 ### Changed
