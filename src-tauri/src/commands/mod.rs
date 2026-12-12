@@ -378,3 +378,12 @@ pub async fn scan_library_entries(
     let _ = app.emit("scan-progress", ("indexed", files.len(), files.len()));
     Ok(stats)
 }
+
+#[tauri::command]
+pub fn get_file_location(state: State<'_, AppState>, file_id: i64) -> Result<String, String> {
+    let conn = state.lock_db();
+    conn.query_row("SELECT location FROM files WHERE id = ?1", [file_id], |r| {
+        r.get(0)
+    })
+    .map_err(err)
+}

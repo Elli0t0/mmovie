@@ -16,6 +16,13 @@ import app.tauri.plugin.Plugin
 import kotlin.concurrent.thread
 
 @InvokeArg
+class PlayArgs {
+    var uri: String? = null
+    var packageName: String? = null
+    var resumeMs: Long? = null
+}
+
+@InvokeArg
 class ListVideosArgs {
     var uri: String? = null
 }
@@ -51,6 +58,35 @@ class MmoviePlugin(private val activity: Activity) : Plugin(activity) {
         }
         val ret = JSObject()
         ret.put("uri", uri.toString())
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun play(invoke: Invoke) {
+        val args = invoke.parseArgs(PlayArgs::class.java)
+        val uri = args.uri?.let { Uri.parse(it) }
+        if (uri == null) { invoke.reject("uri required"); return }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "video/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (!args.packageName.isNullOrEmpty()) setPackage(args.packageName)
+            val resume = args.resumeMs ?: 0L
+            if (resume > 0) {
+                putExtra("position", resume.toInt())
+                putExtra("resume_position", resume)
+            }
+        }
+        try {
+            startActivityForResult(invoke, intent, "playResult")
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "no player found")
+        }
+    }
+
+    @ActivityCallback
+    fun playResult(invoke: Invoke, result: ActivityResult) {
+        val ret = JSObject()
+        ret.put("resultCode", result.resultCode)
         invoke.resolve(ret)
     }
 

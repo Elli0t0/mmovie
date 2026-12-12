@@ -50,6 +50,7 @@ pub fn run() {
             commands::fix_match,
             commands::continue_watching,
             commands::play_file,
+            commands::get_file_location,
             commands::get_stats,
             commands::clear_cache,
         ])
