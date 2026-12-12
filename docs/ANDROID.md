@@ -39,3 +39,4 @@ npm run tauri android dev   # connected device / emulator
 | mpv-android | is.xyz.mpv | TBD | TBD | |
 | MX Player | com.mxtech.videoplayer.ad | TBD | TBD | |
 | VLC | org.videolan.vlc | TBD | TBD | |
+| System chooser | (none) | unverified | No — fallback prompt | Tested 2026-12-12: plays, "Mark as watched?" prompt on return |

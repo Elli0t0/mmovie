@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.1.2] - 2026-12-12
+
+### Changed
+- Step 2 accepted on device (plays via system chooser, watched prompt).
+- Step 3: R8 + shrinkResources enabled in CI for release, keep rules
+  copied into the generated project, arm64-v8a only.
+
 ## [0.1.1] - 2026-12-12
 
 ### Added
