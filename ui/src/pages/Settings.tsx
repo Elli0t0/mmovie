@@ -141,7 +141,6 @@ export default function Settings() {
 
       {message && <p className="text-sm text-muted">{message}</p>}
 
-      <section className="text-sm text-muted">
       <section className="mt-8">
         <h2 className="mb-2 font-medium">Android player</h2>
         <select
@@ -177,8 +176,9 @@ export default function Settings() {
         </button>
       </section>
 
-        <h2 className="mb-2 font-medium text-text">About</h2>
-        <p>
+      <section className="mt-8">
+        <h2 className="mb-2 font-medium">About</h2>
+        <p className="text-sm text-muted">
           This product uses the TMDB API but is not endorsed or certified by
           TMDB.
         </p>
