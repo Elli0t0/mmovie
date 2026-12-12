@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { androidApi, api, api4, isAndroid } from "../api";
+import { androidApi, api, api4, isAndroid, settingsApi } from "../api";
 
 export default function Settings() {
   const qc = useQueryClient();
@@ -17,6 +17,8 @@ export default function Settings() {
   });
   const [token, setToken] = useState<string | null>(null);
   const [proxy, setProxy] = useState<string | null>(null);
+  const [language, setLanguage] = useState<string | null>(null);
+  const [playerPath, setPlayerPath] = useState<string | null>(null);
 
   const addAndScan = useMutation({
     mutationFn: async () => {
@@ -60,6 +62,9 @@ export default function Settings() {
       api.setSettings({
         tmdb_token: token ?? settings.data?.tmdb_token ?? "",
         proxy_url: proxy ?? settings.data?.proxy_url ?? "",
+        tmdb_language: language ?? settings.data?.tmdb_language ?? "en-US",
+        player_linux_path:
+          playerPath ?? settings.data?.player_linux_path ?? "",
       }),
     onSuccess: () => setMessage("Settings saved."),
     onError: (e) => setMessage(String(e)),
@@ -82,6 +87,19 @@ export default function Settings() {
               onClick={() => rescan.mutate(l.id)}
             >
               Rescan
+            </button>
+            <button
+              className="ml-2 shrink-0 rounded-panel bg-surface-2 px-3 py-1 text-sm text-danger"
+              onClick={() => {
+                if (window.confirm("Remove this library and its titles?")) {
+                  settingsApi
+                    .removeLibrary(l.id)
+                    .then(() => qc.invalidateQueries())
+                    .catch((e) => setMessage(String(e)));
+                }
+              }}
+            >
+              Remove
             </button>
           </div>
         ))}
@@ -137,6 +155,38 @@ export default function Settings() {
         >
           Save
         </button>
+        <button
+          className="ml-2 rounded-panel bg-surface px-4 py-2 text-sm"
+          onClick={() =>
+            settingsApi
+              .testTmdb()
+              .then(setMessage)
+              .catch((e) => setMessage(String(e)))
+          }
+        >
+          Test connection
+        </button>
+        <label className="mb-1 mt-4 block text-sm text-muted">
+          TMDB language (e.g. en-US, fa-IR)
+        </label>
+        <input
+          value={language ?? settings.data?.tmdb_language ?? "en-US"}
+          onChange={(e) => setLanguage(e.target.value)}
+          className="w-full rounded-panel bg-surface px-3 py-2 text-sm outline-none"
+        />
+        {!isAndroid && (
+          <>
+            <label className="mb-1 mt-4 block text-sm text-muted">
+              Linux player path (default: mpv)
+            </label>
+            <input
+              value={playerPath ?? settings.data?.player_linux_path ?? ""}
+              onChange={(e) => setPlayerPath(e.target.value)}
+              placeholder="mpv"
+              className="w-full rounded-panel bg-surface px-3 py-2 text-sm outline-none"
+            />
+          </>
+        )}
       </section>
 
       {message && <p className="text-sm text-muted">{message}</p>}

@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.1.4] - 2026-12-12
+
+### Added
+- Step 4 group 2: Settings — Test connection, TMDB language field,
+  Linux player path field, per-library Remove button.
+
 ## [0.1.3] - 2026-12-12
 
 ### Fixed

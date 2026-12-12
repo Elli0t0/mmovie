@@ -156,3 +156,9 @@ export const androidPlay = {
   fileLocation: (fileId: number) =>
     invoke<string>("get_file_location", { fileId }),
 };
+
+export const settingsApi = {
+  testTmdb: () => invoke<string>("test_tmdb"),
+  removeLibrary: (libraryId: number) =>
+    invoke<void>("remove_library", { libraryId }),
+};

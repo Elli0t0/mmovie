@@ -387,3 +387,18 @@ pub fn get_file_location(state: State<'_, AppState>, file_id: i64) -> Result<Str
     })
     .map_err(err)
 }
+
+#[tauri::command]
+pub async fn test_tmdb(state: State<'_, AppState>) -> Result<String, String> {
+    let tmdb = tmdb_from_settings(&state)?;
+    let hits = tmdb.search_movie("test", None).await.map_err(err)?;
+    Ok(format!("TMDB OK ({} results)", hits.len()))
+}
+
+#[tauri::command]
+pub fn remove_library(state: State<'_, AppState>, library_id: i64) -> Result<(), String> {
+    let conn = state.lock_db();
+    conn.execute("DELETE FROM libraries WHERE id = ?1", [library_id])
+        .map_err(err)?;
+    Ok(())
+}
