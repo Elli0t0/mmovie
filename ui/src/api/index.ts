@@ -46,6 +46,12 @@ export const api = {
     sort?: string;
     limit?: number;
     offset?: number;
+    genre?: string;
+    yearFrom?: number;
+    yearTo?: number;
+    watched?: boolean;
+    minPersonal?: number;
+    unmatched?: boolean;
   }) =>
     invoke<Title[]>("list_titles", {
       kind: args.kind ?? null,
@@ -53,6 +59,12 @@ export const api = {
       sort: args.sort ?? null,
       limit: args.limit ?? null,
       offset: args.offset ?? null,
+      genre: args.genre ?? null,
+      yearFrom: args.yearFrom ?? null,
+      yearTo: args.yearTo ?? null,
+      watched: args.watched ?? null,
+      minPersonal: args.minPersonal ?? null,
+      unmatched: args.unmatched ?? null,
     }),
   getSettings: () => invoke<Record<string, string>>("get_settings"),
   setSettings: (values: Record<string, string>) =>

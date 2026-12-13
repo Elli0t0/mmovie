@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.1.5] - 2026-12-13
+
+### Added
+- Step 4 group 3: Library filters (genre, year range, watched,
+  personal rating, unmatched), sort by personal rating, phone layout
+  (full-width controls, 44px targets, 3-column grid on phones).
+
 ## [0.1.4] - 2026-12-12
 
 ### Added
