@@ -84,6 +84,7 @@ pub async fn scan_library(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn list_titles(
     state: State<'_, AppState>,
     kind: Option<String>,
