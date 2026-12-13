@@ -336,14 +336,7 @@ pub async fn play_file(
         };
         let app2 = app.clone();
         let result = mpv_ipc::play(req, |p| {
-            let _ = app2.emit(
-                "playback-progress",
-                serde_json::json!({
-                    "file_id": file_id,
-                    "position": p.position,
-                    "duration": p.duration,
-                }),
-            );
+            let _ = app2.emit("playback-progress", (file_id, p.position, p.duration));
             if let Ok(conn) = db.lock() {
                 let _ = apply_progress(&conn, file_id, p);
             }
