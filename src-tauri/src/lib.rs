@@ -55,6 +55,7 @@ pub fn run() {
             commands::remove_library,
             commands::rename_collection,
             commands::reorder_collection,
+            commands::fetch_metadata,
             commands::get_stats,
             commands::clear_cache,
         ])

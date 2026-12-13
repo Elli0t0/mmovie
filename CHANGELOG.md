@@ -5,6 +5,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.1.10] - 2026-12-14
+
+### Fixed
+- Android scan never fetched TMDB metadata (no posters): enrich now
+  runs after Android scans too, plus Settings "Fetch posters" button.
+- Android Rescan used desktop filesystem scan on content:// URI;
+  now re-lists via SAF.
+- TMDB search normalizes hyphens (Alien-Earth searched as Alien Earth).
+- Details UI: no empty backdrop block, buttons wrap, 44px targets.
+
 ## [0.1.9] - 2026-12-13
 
 ### Added

@@ -66,9 +66,9 @@ pub async fn enrich_pending(
 
     for (i, p) in pending.iter().enumerate() {
         let hits = if p.kind == "series" {
-            tmdb.search_tv(&p.title, p.year).await
+            tmdb.search_tv(&p.title.replace('-', " "), p.year).await
         } else {
-            tmdb.search_movie(&p.title, p.year).await
+            tmdb.search_movie(&p.title.replace('-', " "), p.year).await
         };
         let hit = match hits {
             Ok(h) => pick_best(&h, &p.title, p.year).cloned(),

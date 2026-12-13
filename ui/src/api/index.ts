@@ -171,6 +171,7 @@ export const androidPlay = {
 
 const settingsApi = {
   testTmdb: () => invoke<string>("test_tmdb"),
+  fetchMetadata: () => invoke<void>("fetch_metadata"),
   removeLibrary: (libraryId: number) =>
     invoke<void>("remove_library", { libraryId }),
 };
