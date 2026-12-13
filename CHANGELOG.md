@@ -5,6 +5,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.1.8] - 2026-12-13
+
+### Changed
+- Step 4 group 6: single typed `api` object (api2/api3/api4/
+  settingsApi/collectionsApi merged). ts-rs/specta not adopted:
+  few types, would add a build step for little gain.
+- Checks: Inter is system fallback (not bundled WOFF2 — deliberate,
+  saves size); React.lazy done in 0.1.7; cargo tree -d shows only
+  transitive duplicates from Tauri, nothing to fix.
+
 ## [0.1.7] - 2026-12-13
 
 ### Added

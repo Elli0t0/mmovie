@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { api, api3, imageUrl } from "../api";
+import { api, imageUrl } from "../api";
 import PosterCard from "../components/PosterCard";
 
 export default function Home() {
   const cont = useQuery({
     queryKey: ["continue"],
-    queryFn: api3.continueWatching,
+    queryFn: api.continueWatching,
   });
   const { data, isLoading } = useQuery({
     queryKey: ["titles", "recent"],
@@ -56,7 +56,7 @@ function ContinueCard({ item }: { item: import("../api").ContinueItem }) {
     <div className="w-64 shrink-0">
       <button
         className="relative block aspect-video w-full overflow-hidden rounded-card bg-surface text-left"
-        onClick={() => api3.playFile(item.file_id)}
+        onClick={() => api.playFile(item.file_id)}
       >
         {img && <img src={img} alt="" className="h-full w-full object-cover" />}
         <span className="absolute inset-0 flex items-center justify-center text-3xl">▶</span>

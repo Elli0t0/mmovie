@@ -34,7 +34,7 @@ export interface IndexStats {
   missing: number;
 }
 
-export const api = {
+const apiBase = {
   listLibraries: () => invoke<Library[]>("list_libraries"),
   addLibrary: (location: string) =>
     invoke<number>("add_library", { location, label: null }),
@@ -107,7 +107,7 @@ export interface Collection {
 
 export interface TmdbHit { id: number; title: string | null; year: number | null; }
 
-export const api2 = {
+const api2 = {
   getDetails: (titleId: number) =>
     invoke<TitleDetails | null>("get_details", { titleId }),
   setUserData: (titleId: number, rating: number | null, notes: string | null, favorite: boolean) =>
@@ -132,7 +132,7 @@ export interface ContinueItem {
   progress_seconds: number; duration_seconds: number; last_played_at: number;
 }
 
-export const api3 = {
+const api3 = {
   continueWatching: () => invoke<ContinueItem[]>("continue_watching"),
   playFile: (fileId: number) => invoke<void>("play_file", { fileId }),
 };
@@ -140,7 +140,7 @@ export const api3 = {
 export interface Stats {
   movies: number; series: number; episodes: number; watched: number; cache_bytes: number;
 }
-export const api4 = {
+const api4 = {
   getStats: () => invoke<Stats>("get_stats"),
   clearCache: () => invoke<void>("clear_cache"),
 };
@@ -169,15 +169,18 @@ export const androidPlay = {
     invoke<string>("get_file_location", { fileId }),
 };
 
-export const settingsApi = {
+const settingsApi = {
   testTmdb: () => invoke<string>("test_tmdb"),
   removeLibrary: (libraryId: number) =>
     invoke<void>("remove_library", { libraryId }),
 };
 
-export const collectionsApi = {
-  rename: (id: number, name: string) =>
+const collectionsApi = {
+  renameCollection: (id: number, name: string) =>
     invoke<void>("rename_collection", { id, name }),
-  reorder: (id: number, titleIds: number[]) =>
+  reorderCollection: (id: number, titleIds: number[]) =>
     invoke<void>("reorder_collection", { id, titleIds }),
 };
+
+/** Single typed API surface (hand-written; ts-rs/specta not adopted: few types, no build step). */
+export const api = { ...apiBase, ...api2, ...api3, ...api4, ...settingsApi, ...collectionsApi };
