@@ -91,19 +91,33 @@ pub fn list_titles(
     sort: Option<String>,
     limit: Option<i64>,
     offset: Option<i64>,
+    genre: Option<String>,
+    year_from: Option<i64>,
+    year_to: Option<i64>,
+    watched: Option<bool>,
+    min_personal: Option<f64>,
+    unmatched: Option<bool>,
 ) -> Result<Vec<Title>, String> {
     let order = match sort.as_deref() {
-        Some("year") => "year DESC, title",
-        Some("added") => "added_at DESC, id DESC",
-        Some("rating") => "tmdb_rating DESC",
-        _ => "title COLLATE NOCASE",
+        Some("year") => "t.year DESC, t.title",
+        Some("added") => "t.added_at DESC, t.id DESC",
+        Some("rating") => "t.tmdb_rating DESC",
+        Some("personal") => "ud.rating DESC",
+        _ => "t.title COLLATE NOCASE",
     };
     let conn = state.lock_db();
     let sql = format!(
-        "SELECT id, kind, title, original_title, year, tmdb_id, overview, tagline, \
-         runtime_min, genres, cast_json, tmdb_rating, poster_path, backdrop_path, \
-         match_status, added_at FROM titles \
-         WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR title LIKE '%' || ?2 || '%') \
+        "SELECT t.id, t.kind, t.title, t.original_title, t.year, t.tmdb_id, t.overview, t.tagline, \
+         t.runtime_min, t.genres, t.cast_json, t.tmdb_rating, t.poster_path, t.backdrop_path, \
+         t.match_status, t.added_at FROM titles t \
+         LEFT JOIN user_data ud ON ud.title_id = t.id \
+         WHERE (?1 IS NULL OR t.kind = ?1) AND (?2 IS NULL OR t.title LIKE '%' || ?2 || '%') \
+         AND (?5 IS NULL OR t.genres LIKE '%' || ?5 || '%') \
+         AND (?6 IS NULL OR t.year >= ?6) AND (?7 IS NULL OR t.year <= ?7) \
+         AND (?8 IS NULL OR EXISTS (SELECT 1 FROM files f JOIN watch_state w ON w.file_id = f.id \
+              WHERE f.title_id = t.id AND w.is_watched = ?8)) \
+         AND (?9 IS NULL OR ud.rating >= ?9) \
+         AND (?10 IS NULL OR ?10 = 0 OR t.match_status != 'matched') \
          ORDER BY {order} LIMIT ?3 OFFSET ?4"
     );
     let mut stmt = conn.prepare(&sql).map_err(err)?;
@@ -113,7 +127,13 @@ pub fn list_titles(
                 kind,
                 query.filter(|q| !q.is_empty()),
                 limit.unwrap_or(200),
-                offset.unwrap_or(0)
+                offset.unwrap_or(0),
+                genre.filter(|g| !g.is_empty()),
+                year_from,
+                year_to,
+                watched.map(|w| w as i64),
+                min_personal,
+                unmatched.map(|u| u as i64)
             ],
             |r| {
                 Ok(Title {
