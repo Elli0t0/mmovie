@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.2.1] - 2026-12-14
+
+### Fixed
+- Metadata enrich aborted on duplicate TMDB match (UNIQUE kind+tmdb_id),
+  leaving movies unmatched. Per-title errors now skip and continue.
+
 ## [0.2.0] - 2026-12-14
 
 ### Fixed
