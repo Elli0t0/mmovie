@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, api2, collectionsApi } from "../api";
+import { api } from "../api";
 import PosterCard from "../components/PosterCard";
 
 export default function Collections() {
@@ -8,21 +8,21 @@ export default function Collections() {
   const [name, setName] = useState("");
   const collections = useQuery({
     queryKey: ["collections"],
-    queryFn: api2.listCollections,
+    queryFn: api.listCollections,
   });
   const titles = useQuery({
     queryKey: ["titles", "all"],
     queryFn: () => api.listTitles({ limit: 5000 }),
   });
   const create = useMutation({
-    mutationFn: () => api2.createCollection(name.trim()),
+    mutationFn: () => api.createCollection(name.trim()),
     onSuccess: () => {
       setName("");
       qc.invalidateQueries();
     },
   });
   const remove = useMutation({
-    mutationFn: (id: number) => api2.deleteCollection(id),
+    mutationFn: (id: number) => api.deleteCollection(id),
     onSuccess: () => qc.invalidateQueries(),
   });
 
@@ -55,8 +55,8 @@ export default function Collections() {
               onClick={() => {
                 const next = window.prompt("Rename collection", c.name);
                 if (next?.trim()) {
-                  collectionsApi
-                    .rename(c.id, next.trim())
+                  api
+                    .renameCollection(c.id, next.trim())
                     .then(() => qc.invalidateQueries());
                 }
               }}
@@ -84,8 +84,8 @@ export default function Collections() {
                         const i = ids.indexOf(id);
                         if (i > 0) {
                           [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
-                          collectionsApi
-                            .reorder(c.id, ids)
+                          api
+                            .reorderCollection(c.id, ids)
                             .then(() => qc.invalidateQueries());
                         }
                       }}
@@ -99,8 +99,8 @@ export default function Collections() {
                         const i = ids.indexOf(id);
                         if (i < ids.length - 1) {
                           [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]];
-                          collectionsApi
-                            .reorder(c.id, ids)
+                          api
+                            .reorderCollection(c.id, ids)
                             .then(() => qc.invalidateQueries());
                         }
                       }}

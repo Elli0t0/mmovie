@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { androidPlay, api, api2, api3, imageUrl, isAndroid, type TmdbHit } from "../api";
+import { androidPlay, api, imageUrl, isAndroid, type TmdbHit } from "../api";
 
 async function playAndroid(fileId: number, progressSeconds: number) {
   const [location, settings] = await Promise.all([
@@ -14,7 +14,7 @@ async function playAndroid(fileId: number, progressSeconds: number) {
     Math.max(0, progressSeconds - 5) * 1000,
   );
   if (window.confirm("Mark as watched?")) {
-    await api2.setFileWatched(fileId, true);
+    await api.setFileWatched(fileId, true);
   }
 }
 
@@ -24,11 +24,11 @@ export default function Details() {
   const qc = useQueryClient();
   const { data } = useQuery({
     queryKey: ["details", titleId],
-    queryFn: () => api2.getDetails(titleId),
+    queryFn: () => api.getDetails(titleId),
   });
   const collections = useQuery({
     queryKey: ["collections"],
-    queryFn: api2.listCollections,
+    queryFn: api.listCollections,
   });
   const [backdrop, setBackdrop] = useState<string | null>(null);
   const [poster, setPoster] = useState<string | null>(null);
@@ -44,12 +44,12 @@ export default function Details() {
   const invalidate = () => qc.invalidateQueries();
   const saveUser = useMutation({
     mutationFn: (v: { rating: number | null; notes: string | null; favorite: boolean }) =>
-      api2.setUserData(titleId, v.rating, v.notes, v.favorite),
+      api.setUserData(titleId, v.rating, v.notes, v.favorite),
     onSuccess: invalidate,
   });
   const watched = useMutation({
     mutationFn: (v: { fileId: number; watched: boolean }) =>
-      api2.setFileWatched(v.fileId, v.watched),
+      api.setFileWatched(v.fileId, v.watched),
     onSuccess: invalidate,
   });
 
@@ -98,7 +98,7 @@ export default function Details() {
             {data.file_id != null && (
               <button
                 className="rounded-panel bg-accent px-4 py-1 text-sm text-white"
-                onClick={() => isAndroid ? void playAndroid(data.file_id!, data.progress_seconds) : api3.playFile(data.file_id!)}
+                onClick={() => isAndroid ? void playAndroid(data.file_id!, data.progress_seconds) : api.playFile(data.file_id!)}
               >
                 {data.progress_seconds > 30 && !data.is_watched ? "▶ Resume" : "▶ Play"}
               </button>
@@ -166,7 +166,7 @@ export default function Details() {
                 type="checkbox"
                 checked={data.collection_ids.includes(c.id)}
                 onChange={(e) =>
-                  api2
+                  api
                     .setCollectionItem(c.id, titleId, e.target.checked)
                     .then(invalidate)
                 }
@@ -189,7 +189,7 @@ export default function Details() {
               <button
                 className="rounded-panel bg-accent px-4 py-2 text-sm text-white"
                 onClick={() =>
-                  api2.searchTmdb(t.kind, fixQuery || t.title).then(setHits)
+                  api.searchTmdb(t.kind, fixQuery || t.title).then(setHits)
                 }
               >
                 Search TMDB
@@ -199,7 +199,7 @@ export default function Details() {
               <button
                 key={h.id}
                 className="mt-2 block rounded-panel bg-surface px-3 py-2 text-sm"
-                onClick={() => api2.fixMatch(titleId, h.id).then(invalidate)}
+                onClick={() => api.fixMatch(titleId, h.id).then(invalidate)}
               >
                 {h.title} ({h.year ?? "?"})
               </button>
@@ -223,7 +223,7 @@ export default function Details() {
                 {e.file_id != null && (
                   <button
                     className="text-accent"
-                    onClick={() => isAndroid ? void playAndroid(e.file_id!, e.progress_seconds ?? 0) : api3.playFile(e.file_id!)}
+                    onClick={() => isAndroid ? void playAndroid(e.file_id!, e.progress_seconds ?? 0) : api.playFile(e.file_id!)}
                   >
                     ▶
                   </button>

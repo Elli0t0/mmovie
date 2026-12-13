@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { androidApi, api, api4, isAndroid, settingsApi } from "../api";
+import { androidApi, api, isAndroid } from "../api";
 
 export default function Settings() {
   const qc = useQueryClient();
@@ -10,7 +10,7 @@ export default function Settings() {
     queryKey: ["libraries"],
     queryFn: api.listLibraries,
   });
-  const stats = useQuery({ queryKey: ["stats"], queryFn: api4.getStats });
+  const stats = useQuery({ queryKey: ["stats"], queryFn: api.getStats });
   const settings = useQuery({
     queryKey: ["settings"],
     queryFn: api.getSettings,
@@ -92,7 +92,7 @@ export default function Settings() {
               className="ml-2 shrink-0 rounded-panel bg-surface-2 px-3 py-1 text-sm text-danger"
               onClick={() => {
                 if (window.confirm("Remove this library and its titles?")) {
-                  settingsApi
+                  api
                     .removeLibrary(l.id)
                     .then(() => qc.invalidateQueries())
                     .catch((e) => setMessage(String(e)));
@@ -158,7 +158,7 @@ export default function Settings() {
         <button
           className="ml-2 rounded-panel bg-surface px-4 py-2 text-sm"
           onClick={() =>
-            settingsApi
+            api
               .testTmdb()
               .then(setMessage)
               .catch((e) => setMessage(String(e)))
@@ -220,7 +220,7 @@ export default function Settings() {
         )}
         <button
           className="mt-2 rounded-panel bg-surface px-3 py-1 text-sm"
-          onClick={() => api4.clearCache().then(() => qc.invalidateQueries())}
+          onClick={() => api.clearCache().then(() => qc.invalidateQueries())}
         >
           Clear image cache
         </button>
