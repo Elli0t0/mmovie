@@ -131,8 +131,9 @@ export default function Library() {
                 left: 0,
                 width: "100%",
                 transform: `translateY(${row.start}px)`,
+                gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
               }}
-              className="grid gap-4 pb-4" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+              className="grid gap-4 pb-4"
             >
               {data
                 ?.slice(row.index * columns, row.index * columns + columns)
