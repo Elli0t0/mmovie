@@ -423,3 +423,17 @@ pub fn remove_library(state: State<'_, AppState>, library_id: i64) -> Result<(),
         .map_err(err)?;
     Ok(())
 }
+
+#[tauri::command]
+pub fn rename_collection(state: State<'_, AppState>, id: i64, name: String) -> Result<(), String> {
+    queries::rename_collection(&state.lock_db(), id, &name).map_err(err)
+}
+
+#[tauri::command]
+pub fn reorder_collection(
+    state: State<'_, AppState>,
+    id: i64,
+    title_ids: Vec<i64>,
+) -> Result<(), String> {
+    queries::reorder_collection(&state.lock_db(), id, &title_ids).map_err(err)
+}

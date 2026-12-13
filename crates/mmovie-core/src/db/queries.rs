@@ -388,6 +388,25 @@ pub fn continue_watching(conn: &Connection) -> Result<Vec<ContinueItem>> {
     Ok(items)
 }
 
+pub fn rename_collection(conn: &Connection, id: i64, name: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE collections SET name=?2 WHERE id=?1",
+        params![id, name],
+    )?;
+    Ok(())
+}
+
+/// Set item order: title_ids in desired order, positions 0..n.
+pub fn reorder_collection(conn: &Connection, id: i64, title_ids: &[i64]) -> Result<()> {
+    for (pos, title_id) in title_ids.iter().enumerate() {
+        conn.execute(
+            "UPDATE collection_items SET position=?3 WHERE collection_id=?1 AND title_id=?2",
+            params![id, title_id, pos as i64],
+        )?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod continue_tests {
     use super::*;
