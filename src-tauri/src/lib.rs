@@ -53,6 +53,8 @@ pub fn run() {
             commands::get_file_location,
             commands::test_tmdb,
             commands::remove_library,
+            commands::rename_collection,
+            commands::reorder_collection,
             commands::get_stats,
             commands::clear_cache,
         ])

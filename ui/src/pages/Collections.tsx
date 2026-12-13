@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, api2 } from "../api";
+import { api, api2, collectionsApi } from "../api";
 import PosterCard from "../components/PosterCard";
 
 export default function Collections() {
@@ -51,6 +51,19 @@ export default function Collections() {
           <div className="mb-2 flex items-center gap-3">
             <h2 className="font-medium">{c.name}</h2>
             <button
+              className="text-sm text-muted"
+              onClick={() => {
+                const next = window.prompt("Rename collection", c.name);
+                if (next?.trim()) {
+                  collectionsApi
+                    .rename(c.id, next.trim())
+                    .then(() => qc.invalidateQueries());
+                }
+              }}
+            >
+              Rename
+            </button>
+            <button
               className="text-sm text-danger"
               onClick={() => remove.mutate(c.id)}
             >
@@ -63,6 +76,38 @@ export default function Collections() {
               return t ? (
                 <div key={id} className="w-36 shrink-0">
                   <PosterCard title={t} />
+                  <div className="mt-1 flex gap-2">
+                    <button
+                      className="min-h-11 flex-1 rounded-panel bg-surface text-sm"
+                      onClick={() => {
+                        const ids = [...c.title_ids];
+                        const i = ids.indexOf(id);
+                        if (i > 0) {
+                          [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+                          collectionsApi
+                            .reorder(c.id, ids)
+                            .then(() => qc.invalidateQueries());
+                        }
+                      }}
+                    >
+                      ←
+                    </button>
+                    <button
+                      className="min-h-11 flex-1 rounded-panel bg-surface text-sm"
+                      onClick={() => {
+                        const ids = [...c.title_ids];
+                        const i = ids.indexOf(id);
+                        if (i < ids.length - 1) {
+                          [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]];
+                          collectionsApi
+                            .reorder(c.id, ids)
+                            .then(() => qc.invalidateQueries());
+                        }
+                      }}
+                    >
+                      →
+                    </button>
+                  </div>
                 </div>
               ) : null;
             })}

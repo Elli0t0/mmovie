@@ -174,3 +174,10 @@ export const settingsApi = {
   removeLibrary: (libraryId: number) =>
     invoke<void>("remove_library", { libraryId }),
 };
+
+export const collectionsApi = {
+  rename: (id: number, name: string) =>
+    invoke<void>("rename_collection", { id, name }),
+  reorder: (id: number, titleIds: number[]) =>
+    invoke<void>("reorder_collection", { id, titleIds }),
+};
