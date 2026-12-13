@@ -17,10 +17,10 @@ pub struct Tmdb {
 impl Tmdb {
     /// `proxy` accepts http://host:port or socks5h://host:port.
     /// `token` is the TMDB v4 API Read Access Token (Bearer).
+    #[allow(deprecated)]
     pub fn new(token: &str, lang: &str, proxy: Option<&str>) -> Result<Self> {
         // Bundled Mozilla roots: reqwest 0.13's default platform verifier
         // panics on Android unless JNI-initialised.
-        #[allow(deprecated)]
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
