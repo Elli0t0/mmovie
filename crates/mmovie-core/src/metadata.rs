@@ -131,7 +131,8 @@ pub async fn enrich_pending(
                                     season,
                                     ep.episode_number
                                 ],
-                            )?;
+                            )
+                            .ok();
                         }
                     }
                 }
@@ -156,7 +157,8 @@ pub async fn enrich_pending(
                         backdrop,
                         p.id
                     ],
-                )?;
+                )
+                .ok();
                 matched += 1;
             }
         } else if let Ok(d) = tmdb.movie_details(hit.id).await {
@@ -197,7 +199,8 @@ pub async fn enrich_pending(
                     backdrop,
                     p.id
                 ],
-            )?;
+            )
+            .ok();
             matched += 1;
         }
         on_progress(i + 1, total);
