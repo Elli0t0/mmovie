@@ -62,12 +62,12 @@ export default function Details() {
 
   return (
     <div>
-      <div className="relative h-72 bg-surface">
-        {backdrop && (
+      {backdrop && (
+        <div className="relative h-56 bg-surface sm:h-72">
           <img src={backdrop} alt="" className="h-full w-full object-cover" />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-bg to-transparent" />
-      </div>
+          <div className="absolute inset-0 bg-gradient-to-t from-bg to-transparent" />
+        </div>
+      )}
       <div className="flex gap-6 px-6">
         {poster && (
           <img src={poster} alt={t.title} className="-mt-24 w-40 rounded-card" />
@@ -82,9 +82,9 @@ export default function Details() {
             {t.tmdb_rating ? ` · TMDB ★ ${t.tmdb_rating.toFixed(1)}` : ""}
           </p>
           {t.tagline && <p className="mt-1 italic text-muted">{t.tagline}</p>}
-          <div className="mt-3 flex items-center gap-3">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
-              className="rounded-panel bg-surface px-3 py-1 text-sm"
+              className="min-h-11 whitespace-nowrap rounded-panel bg-surface px-4 py-2 text-sm"
               onClick={() =>
                 saveUser.mutate({
                   rating: data.rating,
@@ -97,7 +97,7 @@ export default function Details() {
             </button>
             {data.file_id != null && (
               <button
-                className="rounded-panel bg-accent px-4 py-1 text-sm text-white"
+                className="min-h-11 whitespace-nowrap rounded-panel bg-accent px-5 py-2 text-sm text-white"
                 onClick={() => isAndroid ? void playAndroid(data.file_id!, data.progress_seconds) : api.playFile(data.file_id!)}
               >
                 {data.progress_seconds > 30 && !data.is_watched ? "▶ Resume" : "▶ Play"}
@@ -105,7 +105,7 @@ export default function Details() {
             )}
             {data.file_id != null && (
               <button
-                className="rounded-panel bg-surface px-3 py-1 text-sm"
+                className="min-h-11 whitespace-nowrap rounded-panel bg-surface px-4 py-2 text-sm"
                 onClick={() =>
                   watched.mutate({ fileId: data.file_id!, watched: !data.is_watched })
                 }
@@ -113,7 +113,7 @@ export default function Details() {
                 {data.is_watched ? "Mark unwatched" : "Mark watched"}
               </button>
             )}
-            <span className="text-sm text-muted">My rating:</span>
+            <span className="ml-1 whitespace-nowrap text-sm text-muted">My rating:</span>
             {[1, 2, 3, 4, 5].map((s) => (
               <button
                 key={s}

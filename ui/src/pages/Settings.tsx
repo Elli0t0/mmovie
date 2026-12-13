@@ -49,7 +49,13 @@ export default function Settings() {
   });
 
   const rescan = useMutation({
-    mutationFn: (id: number) => api.scanLibrary(id),
+    mutationFn: async (l: { id: number; location: string }) => {
+      if (isAndroid) {
+        const { files } = await androidApi.listVideos(l.location);
+        return androidApi.scanEntries(l.id, files);
+      }
+      return api.scanLibrary(l.id);
+    },
     onSuccess: () => {
       setMessage("Rescan done.");
       qc.invalidateQueries();
@@ -84,7 +90,7 @@ export default function Settings() {
             <span className="truncate text-sm">{l.location}</span>
             <button
               className="ml-3 shrink-0 rounded-panel bg-surface-2 px-3 py-1 text-sm"
-              onClick={() => rescan.mutate(l.id)}
+              onClick={() => rescan.mutate(l)}
             >
               Rescan
             </button>
@@ -165,6 +171,17 @@ export default function Settings() {
           }
         >
           Test connection
+        </button>
+        <button
+          className="ml-2 rounded-panel bg-surface px-4 py-2 text-sm"
+          onClick={() =>
+            api
+              .fetchMetadata()
+              .then(() => setMessage("Fetching posters in background…"))
+              .catch((e) => setMessage(String(e)))
+          }
+        >
+          Fetch posters
         </button>
         <label className="mb-1 mt-4 block text-sm text-muted">
           TMDB language (e.g. en-US, fa-IR)

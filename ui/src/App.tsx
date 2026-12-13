@@ -17,6 +17,7 @@ export default function App() {
   useEffect(() => {
     const uns = [
       listen("playback-ended", () => qc.invalidateQueries()),
+      listen("metadata-done", () => qc.invalidateQueries()),
       listen<string>("playback-error", (e) => {
         setToast(`Playback failed: ${e.payload}`);
         setTimeout(() => setToast(""), 6000);

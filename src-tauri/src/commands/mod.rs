@@ -52,34 +52,7 @@ pub async fn scan_library(
     };
     let _ = app.emit("scan-progress", ("indexed", files.len(), files.len()));
 
-    // Metadata in the background when a TMDB token is configured.
-    let (token, lang, proxy) = {
-        let conn = state.lock_db();
-        (
-            settings::get(&conn, "tmdb_token").ok().flatten(),
-            settings::get(&conn, "tmdb_language")
-                .ok()
-                .flatten()
-                .unwrap_or_else(|| "en-US".into()),
-            settings::get(&conn, "proxy_url").ok().flatten(),
-        )
-    };
-    if let Some(token) = token.filter(|t| !t.is_empty()) {
-        let db = state.db.clone();
-        let images_dir = state.images_dir.clone();
-        let app2 = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Ok(tmdb) = Tmdb::new(&token, &lang, proxy.as_deref()) {
-                let images = ImageCache::new(images_dir);
-                let app3 = app2.clone();
-                let _ = enrich_pending(&db, &tmdb, &images, move |done, total| {
-                    let _ = app3.emit("metadata-progress", (done, total));
-                })
-                .await;
-                let _ = app2.emit("metadata-done", ());
-            }
-        });
-    }
+    spawn_enrich(app, &state);
     Ok(stats)
 }
 
@@ -402,6 +375,7 @@ pub async fn scan_library_entries(
         index_files(&mut conn, library_id, &files).map_err(err)?
     };
     let _ = app.emit("scan-progress", ("indexed", files.len(), files.len()));
+    spawn_enrich(app, &state);
     Ok(stats)
 }
 
@@ -441,4 +415,42 @@ pub fn reorder_collection(
     title_ids: Vec<i64>,
 ) -> Result<(), String> {
     queries::reorder_collection(&state.lock_db(), id, &title_ids).map_err(err)
+}
+
+fn spawn_enrich(app: AppHandle, state: &AppState) {
+    let (token, lang, proxy) = {
+        let conn = state.lock_db();
+        (
+            settings::get(&conn, "tmdb_token").ok().flatten(),
+            settings::get(&conn, "tmdb_language")
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| "en-US".into()),
+            settings::get(&conn, "proxy_url").ok().flatten(),
+        )
+    };
+    if let Some(token) = token.filter(|t| !t.is_empty()) {
+        let db = state.db.clone();
+        let images_dir = state.images_dir.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Ok(tmdb) = Tmdb::new(&token, &lang, proxy.as_deref()) {
+                let images = ImageCache::new(images_dir);
+                let app2 = app.clone();
+                let result = enrich_pending(&db, &tmdb, &images, move |done, total| {
+                    let _ = app2.emit("metadata-progress", (done, total));
+                })
+                .await;
+                if let Err(e) = result {
+                    let _ = app.emit("playback-error", format!("Metadata: {e}"));
+                }
+                let _ = app.emit("metadata-done", ());
+            }
+        });
+    }
+}
+
+#[tauri::command]
+pub fn fetch_metadata(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    spawn_enrich(app, &state);
+    Ok(())
 }
