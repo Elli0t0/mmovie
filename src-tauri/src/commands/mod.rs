@@ -334,12 +334,24 @@ pub async fn play_file(
             location,
             start_secs: resume,
         };
-        let _ = mpv_ipc::play(req, |p| {
+        let app2 = app.clone();
+        let result = mpv_ipc::play(req, |p| {
+            let _ = app2.emit(
+                "playback-progress",
+                serde_json::json!({
+                    "file_id": file_id,
+                    "position": p.position,
+                    "duration": p.duration,
+                }),
+            );
             if let Ok(conn) = db.lock() {
                 let _ = apply_progress(&conn, file_id, p);
             }
         })
         .await;
+        if let Err(e) = result {
+            let _ = app.emit("playback-error", e.to_string());
+        }
         let _ = app.emit("playback-ended", file_id);
     });
     Ok(())

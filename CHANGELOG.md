@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.1.7] - 2026-12-13
+
+### Added
+- Step 4 group 5: playback errors shown as toast (no longer
+  swallowed), live playback-progress events, React.lazy per page.
+
 ## [0.1.6] - 2026-12-13
 
 ### Added
