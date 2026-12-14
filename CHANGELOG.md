@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.2.6] - 2026-12-14
+
+### Changed (Phase E Home/Collections/Settings, awaiting phone acceptance)
+- Home sections: Continue, Recent movies/series, Favorites; landscape
+  continue cards that play on Android.
+- Collections: empty state, rename/delete sheet, poster grid + reorder.
+- Settings: readable folder names, busy states, toasts, stats tiles, version.
+
 ## [0.2.5] - 2026-12-14
 
 ### Changed (Phase D Details, awaiting phone acceptance)
