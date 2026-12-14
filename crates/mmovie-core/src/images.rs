@@ -29,8 +29,11 @@ impl ImageCache {
         }
         let rel = format!("{kind}/{file}");
         let dest = self.dir.join(&rel);
-        if dest.exists() {
-            return Ok(Some(rel));
+        if let Ok(m) = std::fs::metadata(&dest) {
+            if m.len() > 0 {
+                return Ok(Some(rel));
+            }
+            let _ = std::fs::remove_file(&dest);
         }
         let size = if kind == "backdrops" { "w1280" } else { "w500" };
         let url = format!("https://image.tmdb.org/t/p/{size}/{file}");

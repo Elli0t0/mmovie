@@ -28,11 +28,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = Arc::new(Mutex::new(conn));
     let tmdb = Tmdb::new(&token, "en-US", proxy.as_deref())?;
     let images = ImageCache::new(std::env::temp_dir().join("mmovie-images"));
-    let matched = enrich_pending(&db, &tmdb, &images, |done, total| {
+    let summary = enrich_pending(&db, &tmdb, &images, |done, total| {
         println!("metadata {done}/{total}");
     })
     .await?;
-    println!("matched {matched} titles");
+    println!("summary: {summary:?}");
 
     let conn = db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt =

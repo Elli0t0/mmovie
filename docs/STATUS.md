@@ -1,4 +1,4 @@
-# Status checklist (Step 5, 2026-12-13, v0.1.8)
+# Status checklist (Step 5, 2026-12-13, v0.2.2)
 
 Honest state per milestone. "Done" = implemented and, where a device
 is involved, accepted on the user's phone. CI green alone is not done.
