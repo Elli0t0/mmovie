@@ -14,6 +14,7 @@ export interface Title {
   title: string;
   original_title: string | null;
   year: number | null;
+  release_date: string | null;
   tmdb_id: number | null;
   overview: string | null;
   tagline: string | null;

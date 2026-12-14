@@ -88,6 +88,7 @@ pub struct MatchFields {
     pub title: String,
     pub original_title: Option<String>,
     pub year: Option<u16>,
+    pub release_date: Option<String>,
     pub overview: Option<String>,
     pub tagline: Option<String>,
     pub runtime_min: Option<i64>,
@@ -105,6 +106,7 @@ impl MatchFields {
             title: d.title.clone(),
             original_title: d.original_title.clone(),
             year: year_of(&d.release_date),
+            release_date: d.release_date.clone(),
             overview: d.overview.clone(),
             tagline: d.tagline.clone(),
             runtime_min: d.runtime,
@@ -121,6 +123,7 @@ impl MatchFields {
             title: d.name.clone(),
             original_title: d.original_name.clone(),
             year: year_of(&d.first_air_date),
+            release_date: d.first_air_date.clone(),
             overview: d.overview.clone(),
             tagline: d.tagline.clone(),
             runtime_min: d.episode_run_time.first().copied(),
@@ -214,7 +217,8 @@ fn save_match(
         "UPDATE titles SET tmdb_id = ?1, title = ?2, original_title = ?3, year = ?4, \
          overview = ?5, tagline = ?6, runtime_min = ?7, genres = ?8, cast_json = ?9, \
          tmdb_rating = ?10, poster_path = COALESCE(?11, poster_path), \
-         backdrop_path = COALESCE(?12, backdrop_path), match_status = ?13 WHERE id = ?14",
+         backdrop_path = COALESCE(?12, backdrop_path), match_status = ?13, \
+         release_date = COALESCE(?14, release_date) WHERE id = ?15",
         params![
             f.tmdb_id,
             f.title,
@@ -229,6 +233,7 @@ fn save_match(
             f.poster,
             f.backdrop,
             status,
+            f.release_date,
             target
         ],
     )?;
@@ -549,6 +554,7 @@ mod tests {
             title: title.into(),
             original_title: None,
             year: Some(2021),
+            release_date: Some("2021-03-25".into()),
             overview: None,
             tagline: None,
             runtime_min: None,
@@ -571,14 +577,15 @@ mod tests {
         .unwrap();
         let id = save_match(&conn, 1, "series", &fields(123, "INVINCIBLE"), "matched").unwrap();
         assert_eq!(id, 1);
-        let (year, status): (Option<i64>, String) = conn
+        let (year, status, rd): (Option<i64>, String, Option<String>) = conn
             .query_row(
-                "SELECT year, match_status FROM titles WHERE id = 1",
+                "SELECT year, match_status, release_date FROM titles WHERE id = 1",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .unwrap();
         assert_eq!(year, Some(2021));
+        assert_eq!(rd.as_deref(), Some("2021-03-25"));
         assert_eq!(status, "matched");
     }
 

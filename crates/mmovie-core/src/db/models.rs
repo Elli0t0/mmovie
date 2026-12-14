@@ -15,6 +15,7 @@ pub struct Title {
     pub title: String,
     pub original_title: Option<String>,
     pub year: Option<i64>,
+    pub release_date: Option<String>,
     pub tmdb_id: Option<i64>,
     pub overview: Option<String>,
     pub tagline: Option<String>,
