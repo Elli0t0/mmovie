@@ -229,6 +229,15 @@ pub fn set_file_watched(conn: &Connection, file_id: i64, watched: bool) -> Resul
     Ok(())
 }
 
+pub fn set_files_watched(conn: &mut Connection, file_ids: &[i64], watched: bool) -> Result<()> {
+    let tx = conn.transaction()?;
+    for id in file_ids {
+        set_file_watched(&tx, *id, watched)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Collection {
     pub id: i64,

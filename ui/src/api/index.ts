@@ -107,7 +107,7 @@ export interface Collection {
   id: number; name: string; title_ids: number[];
 }
 
-export interface TmdbHit { id: number; title: string | null; year: number | null; }
+export interface TmdbHit { id: number; title: string | null; year: number | null; overview: string | null; }
 
 const api2 = {
   getDetails: (titleId: number) =>
@@ -125,6 +125,9 @@ const api2 = {
     invoke<TmdbHit[]>("search_tmdb", { kind, query }),
   fixMatch: (titleId: number, tmdbId: number) =>
     invoke<void>("fix_match", { titleId, tmdbId }),
+  retryMatch: (titleId: number) => invoke<void>("retry_match", { titleId }),
+  setFilesWatched: (fileIds: number[], watched: boolean) =>
+    invoke<void>("set_files_watched", { fileIds, watched }),
 };
 
 export interface ContinueItem {

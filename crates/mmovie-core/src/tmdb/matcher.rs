@@ -83,6 +83,7 @@ mod tests {
             release_date: Some(date.into()),
             popularity: Some(pop),
             poster_path: None,
+            overview: None,
         }
     }
 
