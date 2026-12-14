@@ -84,6 +84,8 @@ pub fn list_titles(
     min_personal: Option<f64>,
     unmatched: Option<bool>,
     favorite: Option<bool>,
+    runtime_min: Option<i64>,
+    runtime_max: Option<i64>,
 ) -> Result<Vec<Title>, String> {
     let params = queries::ListTitlesParams {
         kind,
@@ -98,8 +100,15 @@ pub fn list_titles(
         min_personal,
         unmatched,
         favorite,
+        runtime_min,
+        runtime_max,
     };
     queries::list_titles(&state.lock_db(), &params).map_err(err)
+}
+
+#[tauri::command]
+pub fn list_genres(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    queries::list_genres(&state.lock_db()).map_err(err)
 }
 
 #[tauri::command]

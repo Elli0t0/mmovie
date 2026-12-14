@@ -470,6 +470,8 @@ pub struct ListTitlesParams {
     pub min_personal: Option<f64>,
     pub unmatched: Option<bool>,
     pub favorite: Option<bool>,
+    pub runtime_min: Option<i64>,
+    pub runtime_max: Option<i64>,
 }
 
 pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<Title>> {
@@ -501,6 +503,8 @@ pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<Title>
          AND (?9 IS NULL OR ud.rating >= ?9) \
          AND (?10 IS NULL OR ?10 = 0 OR t.match_status IN ('pending', 'not_found')) \
          AND (?11 IS NULL OR COALESCE(ud.favorite, 0) = ?11) \
+         AND (?12 IS NULL OR t.runtime_min >= ?12) \
+         AND (?13 IS NULL OR t.runtime_min <= ?13) \
          ORDER BY {order} LIMIT ?3 OFFSET ?4"
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -523,6 +527,8 @@ pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<Title>
             p.min_personal,
             p.unmatched.map(|u| u as i64),
             p.favorite.map(|f| f as i64),
+            p.runtime_min,
+            p.runtime_max,
         ],
         |r| {
             Ok(Title {
@@ -546,6 +552,20 @@ pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<Title>
             })
         },
     )?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+/// Distinct genres across all titles (from the JSON array in `titles.genres`).
+pub fn list_genres(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT j.value FROM titles t, json_each(t.genres) j \
+         WHERE t.genres IS NOT NULL ORDER BY j.value",
+    )?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
     let mut out = Vec::new();
     for row in rows {
         out.push(row?);
@@ -890,5 +910,73 @@ mod continue_tests {
         )
         .unwrap();
         assert_eq!(names(&out), vec!["Rated", "NoRating"]);
+    }
+
+    #[test]
+    fn list_genres_distinct_sorted() {
+        let (conn, lib) = list_setup();
+        let a = add_movie(&conn, lib, "Alpha", "matched");
+        let b = add_movie(&conn, lib, "Beta", "matched");
+        add_movie(&conn, lib, "NoGenres", "pending");
+        conn.execute(
+            "UPDATE titles SET genres = '[\"Drama\",\"Action\"]' WHERE id = ?1",
+            [a],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE titles SET genres = '[\"Action\",\"Comedy\"]' WHERE id = ?1",
+            [b],
+        )
+        .unwrap();
+        assert_eq!(
+            list_genres(&conn).unwrap(),
+            vec!["Action", "Comedy", "Drama"]
+        );
+    }
+
+    #[test]
+    fn list_titles_runtime_filter() {
+        let (conn, lib) = list_setup();
+        for (name, rt) in [
+            ("Short", Some(80)),
+            ("Mid", Some(100)),
+            ("Long", Some(150)),
+            ("Unknown", None),
+        ] {
+            let id = add_movie(&conn, lib, name, "matched");
+            conn.execute(
+                "UPDATE titles SET runtime_min = ?1 WHERE id = ?2",
+                params![rt, id],
+            )
+            .unwrap();
+        }
+        let under = list_titles(
+            &conn,
+            &ListTitlesParams {
+                runtime_max: Some(89),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&under), vec!["Short"]);
+        let mid = list_titles(
+            &conn,
+            &ListTitlesParams {
+                runtime_min: Some(90),
+                runtime_max: Some(119),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&mid), vec!["Mid"]);
+        let over = list_titles(
+            &conn,
+            &ListTitlesParams {
+                runtime_min: Some(120),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&over), vec!["Long"]);
     }
 }

@@ -54,6 +54,8 @@ const apiBase = {
     minPersonal?: number;
     unmatched?: boolean;
     favorite?: boolean;
+    runtimeMin?: number;
+    runtimeMax?: number;
   }) =>
     invoke<Title[]>("list_titles", {
       kind: args.kind ?? null,
@@ -68,7 +70,10 @@ const apiBase = {
       minPersonal: args.minPersonal ?? null,
       unmatched: args.unmatched ?? null,
       favorite: args.favorite ?? null,
+      runtimeMin: args.runtimeMin ?? null,
+      runtimeMax: args.runtimeMax ?? null,
     }),
+  listGenres: () => invoke<string[]>("list_genres"),
   getSettings: () => invoke<Record<string, string>>("get_settings"),
   setSettings: (values: Record<string, string>) =>
     invoke<void>("set_settings", { values }),

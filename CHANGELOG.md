@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.2.9] - 2026-12-15
+
+### Added (G2 Library v2, awaiting phone acceptance)
+- Dropdown pills: kind, genres from DB, decades, runtime, sort.
+
 ## [0.2.8] - 2026-12-14
 
 ### Added (G1 Home hero, awaiting phone acceptance)
