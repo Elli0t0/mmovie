@@ -11,6 +11,8 @@ pub struct SearchHit {
     pub popularity: Option<f64>,
     #[serde(default)]
     pub poster_path: Option<String>,
+    #[serde(default)]
+    pub overview: Option<String>,
 }
 
 impl SearchHit {

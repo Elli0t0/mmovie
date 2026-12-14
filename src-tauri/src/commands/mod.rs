@@ -209,6 +209,7 @@ pub struct TmdbHit {
     pub id: i64,
     pub title: Option<String>,
     pub year: Option<u16>,
+    pub overview: Option<String>,
 }
 
 #[tauri::command]
@@ -230,6 +231,7 @@ pub async fn search_tmdb(
             year: h.year(),
             id: h.id,
             title: h.title,
+            overview: h.overview,
         })
         .collect())
 }
@@ -448,4 +450,32 @@ pub fn fetch_metadata(app: AppHandle, state: State<'_, AppState>) -> Result<(), 
     }
     spawn_enrich(app, &state, true);
     Ok(())
+}
+
+#[tauri::command]
+pub fn retry_match(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    title_id: i64,
+) -> Result<(), String> {
+    {
+        let conn = state.lock_db();
+        conn.execute(
+            "UPDATE titles SET match_status = 'pending' WHERE id = ?1",
+            [title_id],
+        )
+        .map_err(err)?;
+    }
+    spawn_enrich(app, &state, false);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_files_watched(
+    state: State<'_, AppState>,
+    file_ids: Vec<i64>,
+    watched: bool,
+) -> Result<(), String> {
+    let mut conn = state.lock_db();
+    queries::set_files_watched(&mut conn, &file_ids, watched).map_err(err)
 }

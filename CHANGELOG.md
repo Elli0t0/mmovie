@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.2.5] - 2026-12-14
+
+### Changed (Phase D Details, awaiting phone acceptance)
+- Back button, Play/Resume primary, favorite toggle, rating stars row.
+- Series: Resume next episode, season chips, tap-row episodes, mark season.
+- Fix match always available + Retry auto-match; collections as chips.
+
 ## [0.2.4] - 2026-12-14
 
 ### Changed (Phase C Library, awaiting phone acceptance)

@@ -1,27 +1,29 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { androidPlay, api, imageUrl, isAndroid, type TmdbHit } from "../api";
+import { api, imageUrl, type TmdbHit } from "../api";
+import { CheckIcon, ChevronLeftIcon, HeartIcon, PlayIcon } from "../components/icons";
+import RatingStars from "../components/RatingStars";
+import { toast } from "../components/toast";
+import { usePlayer } from "../hooks/usePlayer";
 
-async function playAndroid(fileId: number, progressSeconds: number) {
-  const [location, settings] = await Promise.all([
-    androidPlay.fileLocation(fileId),
-    api.getSettings(),
-  ]);
-  await androidPlay.play(
-    location,
-    settings.player_android_package ?? "",
-    Math.max(0, progressSeconds - 5) * 1000,
-  );
-  if (window.confirm("Mark as watched?")) {
-    await api.setFileWatched(fileId, true);
+function parseJson<T>(s: string | null, fallback: T): T {
+  if (!s) return fallback;
+  try {
+    return JSON.parse(s) as T;
+  } catch {
+    return fallback;
   }
 }
+
+const pad = (n: number) => String(n).padStart(2, "0");
 
 export default function Details() {
   const { id } = useParams();
   const titleId = Number(id);
+  const nav = useNavigate();
   const qc = useQueryClient();
+  const play = usePlayer();
   const { data } = useQuery({
     queryKey: ["details", titleId],
     queryFn: () => api.getDetails(titleId),
@@ -35,124 +37,261 @@ export default function Details() {
   const [notes, setNotes] = useState<string | null>(null);
   const [fixQuery, setFixQuery] = useState("");
   const [hits, setHits] = useState<TmdbHit[]>([]);
+  const [seasonSel, setSeasonSel] = useState<number | null>(null);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [fixOpen, setFixOpen] = useState<boolean | null>(null);
 
   useEffect(() => {
     imageUrl(data?.title.backdrop_path ?? null).then(setBackdrop);
     imageUrl(data?.title.poster_path ?? null).then(setPoster);
   }, [data?.title.backdrop_path, data?.title.poster_path]);
 
-  const invalidate = () => qc.invalidateQueries();
+  const invalidateDetails = () => {
+    qc.invalidateQueries({ queryKey: ["details", titleId] });
+    qc.invalidateQueries({ queryKey: ["titles"] });
+    qc.invalidateQueries({ queryKey: ["continue"] });
+  };
   const saveUser = useMutation({
     mutationFn: (v: { rating: number | null; notes: string | null; favorite: boolean }) =>
       api.setUserData(titleId, v.rating, v.notes, v.favorite),
-    onSuccess: invalidate,
+    onSuccess: invalidateDetails,
   });
   const watched = useMutation({
     mutationFn: (v: { fileId: number; watched: boolean }) =>
       api.setFileWatched(v.fileId, v.watched),
-    onSuccess: invalidate,
+    onSuccess: invalidateDetails,
   });
 
-  if (!data) return <p className="p-6 text-muted">Loading…</p>;
+  const backButton = (
+    <button
+      aria-label="Back"
+      onClick={() => nav(-1)}
+      className="fixed left-3 top-[calc(env(safe-area-inset-top)+0.5rem)] z-30 grid size-11 place-items-center rounded-full bg-black/60 text-white"
+    >
+      <ChevronLeftIcon className="size-6" />
+    </button>
+  );
+
+  if (!data)
+    return (
+      <div>
+        {backButton}
+        <p className="p-6 pt-16 text-muted">Loading…</p>
+      </div>
+    );
   const t = data.title;
-  const genres: string[] = t.genres ? JSON.parse(t.genres) : [];
-  const cast: { name: string; character: string | null }[] = t.cast_json
-    ? JSON.parse(t.cast_json)
-    : [];
+  const genres = parseJson<string[]>(t.genres, []);
+  const cast = parseJson<{ name: string; character: string | null }[]>(t.cast_json, []);
+
+  const seasons = [...new Set(data.episodes.map((e) => e.season))];
+  const nextUp = data.episodes.find((e) => e.file_id != null && !e.is_watched);
+  const firstEp = data.episodes.find((e) => e.file_id != null);
+  const season = seasonSel ?? nextUp?.season ?? seasons[0];
+  const isSeries = t.kind === "series";
+  const primaryEp = nextUp ?? firstEp;
+  const showFix = fixOpen ?? (t.match_status === "pending" || t.match_status === "not_found");
 
   return (
     <div>
+      {backButton}
       {backdrop && (
         <div className="relative h-56 bg-surface sm:h-72">
           <img src={backdrop} alt="" className="h-full w-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-bg to-transparent" />
         </div>
       )}
-      <div className="flex gap-6 px-6">
+      <div className={`flex gap-4 px-4 sm:gap-6 sm:px-6 ${backdrop ? "" : "pt-16"}`}>
         {poster && (
-          <img src={poster} alt={t.title} className="-mt-24 w-40 rounded-card" />
+          <img
+            src={poster}
+            alt={t.title}
+            className={`w-28 shrink-0 self-start rounded-card sm:w-40 ${backdrop ? "-mt-24" : ""}`}
+          />
         )}
-        <div className="min-w-0 pt-4">
+        <div className="min-w-0 flex-1 pt-4">
           <h1 className="text-2xl font-semibold">
             {t.title} {t.year ? <span className="text-muted">({t.year})</span> : null}
           </h1>
-          <p className="text-sm text-muted">
-            {genres.join(", ")}
-            {t.runtime_min ? ` · ${t.runtime_min} min` : ""}
-            {t.tmdb_rating ? ` · TMDB ★ ${t.tmdb_rating.toFixed(1)}` : ""}
+          <p className="mt-1 text-sm text-muted">
+            {[
+              t.runtime_min ? `${t.runtime_min} min` : null,
+              t.tmdb_rating ? `TMDB ★ ${t.tmdb_rating.toFixed(1)}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
-          {t.tagline && <p className="mt-1 italic text-muted">{t.tagline}</p>}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          {genres.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {genres.map((g) => (
+                <span key={g} className="rounded-full bg-surface px-2.5 py-1 text-xs text-muted">
+                  {g}
+                </span>
+              ))}
+            </div>
+          )}
+          {t.tagline && <p className="mt-2 italic text-muted">{t.tagline}</p>}
+        </div>
+      </div>
+
+      <div className="max-w-3xl space-y-6 px-4 py-5 sm:px-6">
+        <div>
+          <div className="flex items-center gap-2">
+            {isSeries
+              ? primaryEp?.file_id != null && (
+                  <button
+                    className="flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-panel bg-accent px-5 text-sm font-medium text-white"
+                    onClick={() => void play(primaryEp.file_id!, primaryEp.progress_seconds)}
+                  >
+                    <PlayIcon className="size-5" />
+                    {nextUp
+                      ? `${nextUp.progress_seconds > 30 ? "Resume" : "Play"} S${pad(nextUp.season)}E${pad(nextUp.episode)}`
+                      : "Watch again"}
+                  </button>
+                )
+              : data.file_id != null && (
+                  <button
+                    className="flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-panel bg-accent px-5 text-sm font-medium text-white"
+                    onClick={() => void play(data.file_id!, data.progress_seconds)}
+                  >
+                    <PlayIcon className="size-5" />
+                    {data.progress_seconds > 30 && !data.is_watched ? "Resume" : "Play"}
+                  </button>
+                )}
             <button
-              className="min-h-11 whitespace-nowrap rounded-panel bg-surface px-4 py-2 text-sm"
+              aria-label={data.favorite ? "Remove from favorites" : "Add to favorites"}
+              aria-pressed={data.favorite}
+              className={`grid size-11 shrink-0 place-items-center rounded-panel bg-surface ${data.favorite ? "text-danger" : "text-muted"}`}
               onClick={() =>
-                saveUser.mutate({
-                  rating: data.rating,
-                  notes: data.notes,
-                  favorite: !data.favorite,
-                })
+                saveUser.mutate({ rating: data.rating, notes: data.notes, favorite: !data.favorite })
               }
             >
-              {data.favorite ? "★ Favorite" : "☆ Favorite"}
+              <HeartIcon className="size-6" />
             </button>
-            {data.file_id != null && (
+            {!isSeries && data.file_id != null && (
               <button
-                className="min-h-11 whitespace-nowrap rounded-panel bg-accent px-5 py-2 text-sm text-white"
-                onClick={() => isAndroid ? void playAndroid(data.file_id!, data.progress_seconds) : api.playFile(data.file_id!)}
-              >
-                {data.progress_seconds > 30 && !data.is_watched ? "▶ Resume" : "▶ Play"}
-              </button>
-            )}
-            {data.file_id != null && (
-              <button
-                className="min-h-11 whitespace-nowrap rounded-panel bg-surface px-4 py-2 text-sm"
-                onClick={() =>
-                  watched.mutate({ fileId: data.file_id!, watched: !data.is_watched })
-                }
+                className="min-h-11 shrink-0 whitespace-nowrap rounded-panel bg-surface px-4 text-sm"
+                onClick={() => watched.mutate({ fileId: data.file_id!, watched: !data.is_watched })}
               >
                 {data.is_watched ? "Mark unwatched" : "Mark watched"}
               </button>
             )}
-            <span className="ml-1 whitespace-nowrap text-sm text-muted">My rating:</span>
-            {[1, 2, 3, 4, 5].map((s) => (
-              <button
-                key={s}
-                className={(data.rating ?? 0) >= s * 2 ? "text-accent" : "text-muted"}
-                onClick={() =>
-                  saveUser.mutate({
-                    rating: s * 2,
-                    notes: data.notes,
-                    favorite: data.favorite,
-                  })
-                }
-              >
-                ★
-              </button>
-            ))}
+          </div>
+          <div className="mt-3 flex items-center gap-2">
+            <span className="text-sm text-muted">My rating</span>
+            <RatingStars
+              value={data.rating}
+              onChange={(rating) =>
+                saveUser.mutate({ rating, notes: data.notes, favorite: data.favorite })
+              }
+            />
           </div>
         </div>
-      </div>
 
-      <div className="max-w-3xl space-y-6 p-6">
-        {t.overview && <p>{t.overview}</p>}
+        {t.overview && (
+          <div>
+            <p className={overviewOpen ? "" : "line-clamp-4"}>{t.overview}</p>
+            {t.overview.length > 280 && (
+              <button className="mt-1 min-h-11 text-sm text-accent" onClick={() => setOverviewOpen(!overviewOpen)}>
+                {overviewOpen ? "Less" : "More"}
+              </button>
+            )}
+          </div>
+        )}
         {cast.length > 0 && (
           <p className="text-sm text-muted">
             Cast: {cast.slice(0, 10).map((c) => c.name).join(", ")}
           </p>
         )}
 
+        {data.episodes.length > 0 && (
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h2 className="font-medium">Episodes</h2>
+              <button
+                className="min-h-11 px-2 text-sm text-accent"
+                onClick={() => {
+                  const ids = data.episodes
+                    .filter((e) => e.season === season && e.file_id != null)
+                    .map((e) => e.file_id!);
+                  if (ids.length)
+                    api.setFilesWatched(ids, true).then(invalidateDetails);
+                }}
+              >
+                Mark season watched
+              </button>
+            </div>
+            {seasons.length > 1 && (
+              <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
+                {seasons.map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => setSeasonSel(s)}
+                    className={`min-h-11 shrink-0 rounded-full px-4 text-sm ${season === s ? "bg-accent text-white" : "bg-surface text-muted"}`}
+                  >
+                    {s === 0 ? "Specials" : `Season ${s}`}
+                  </button>
+                ))}
+              </div>
+            )}
+            <ul>
+              {data.episodes
+                .filter((e) => e.season === season)
+                .map((e) => (
+                  <li key={e.id} className="flex items-center gap-1 border-b border-border">
+                    <button
+                      disabled={e.file_id == null}
+                      onClick={() => void play(e.file_id!, e.progress_seconds)}
+                      className="flex min-h-14 min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-40"
+                    >
+                      <span className="w-7 shrink-0 text-center text-sm text-muted">{e.episode}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm">{e.name ?? `Episode ${e.episode}`}</span>
+                        <span className="block text-xs text-muted">
+                          {[e.runtime_min && `${e.runtime_min} min`, e.file_id == null && "no file"]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                        {e.progress_seconds > 30 && !e.is_watched && e.duration_seconds > 0 && (
+                          <span className="mt-1 block h-0.5 rounded bg-surface-2">
+                            <span
+                              className="block h-full rounded bg-accent"
+                              style={{ width: `${Math.min(100, (e.progress_seconds / e.duration_seconds) * 100)}%` }}
+                            />
+                          </span>
+                        )}
+                      </span>
+                      <PlayIcon className="size-5 shrink-0 text-accent" />
+                    </button>
+                    {e.file_id != null && (
+                      <button
+                        aria-label={e.is_watched ? "Mark unwatched" : "Mark watched"}
+                        aria-pressed={e.is_watched}
+                        onClick={() => watched.mutate({ fileId: e.file_id!, watched: !e.is_watched })}
+                        className="grid size-11 shrink-0 place-items-center"
+                      >
+                        <CheckIcon className={`size-5 ${e.is_watched ? "text-success" : "text-muted"}`} />
+                      </button>
+                    )}
+                  </li>
+                ))}
+            </ul>
+          </div>
+        )}
+
         <div>
-          <label className="mb-1 block text-sm text-muted">Notes</label>
+          <label className="mb-1 block text-sm text-muted" htmlFor="notes">Notes</label>
           <textarea
+            id="notes"
             value={notes ?? data.notes ?? ""}
             onChange={(e) => setNotes(e.target.value)}
-            onBlur={() =>
-              saveUser.mutate({
-                rating: data.rating,
-                notes: notes ?? data.notes,
-                favorite: data.favorite,
-              })
-            }
+            onBlur={() => {
+              if (notes !== null && notes !== (data.notes ?? "")) {
+                saveUser.mutate(
+                  { rating: data.rating, notes, favorite: data.favorite },
+                  { onSuccess: () => toast.success("Saved") },
+                );
+              }
+            }}
             className="w-full rounded-panel bg-surface p-3 text-sm outline-none"
             rows={3}
           />
@@ -160,88 +299,91 @@ export default function Details() {
 
         <div>
           <h2 className="mb-2 font-medium">Collections</h2>
-          {collections.data?.map((c) => (
-            <label key={c.id} className="mr-4 text-sm">
-              <input
-                type="checkbox"
-                checked={data.collection_ids.includes(c.id)}
-                onChange={(e) =>
-                  api
-                    .setCollectionItem(c.id, titleId, e.target.checked)
-                    .then(invalidate)
-                }
-              />{" "}
-              {c.name}
-            </label>
-          ))}
+          <div className="flex flex-wrap gap-2">
+            {collections.data?.map((c) => {
+              const on = data.collection_ids.includes(c.id);
+              return (
+                <button
+                  key={c.id}
+                  aria-pressed={on}
+                  onClick={() =>
+                    api.setCollectionItem(c.id, titleId, !on).then(() => {
+                      qc.invalidateQueries({ queryKey: ["details", titleId] });
+                      qc.invalidateQueries({ queryKey: ["collections"] });
+                    })
+                  }
+                  className={`min-h-11 rounded-full px-4 text-sm ${on ? "bg-accent text-white" : "bg-surface text-muted"}`}
+                >
+                  {on ? "✓ " : "+ "}{c.name}
+                </button>
+              );
+            })}
+            {collections.data?.length === 0 && (
+              <p className="text-sm text-muted">No collections yet — create one in the Collections tab.</p>
+            )}
+          </div>
         </div>
 
-        {t.match_status !== "matched" && t.match_status !== "manual" && (
-          <div>
-            <h2 className="mb-2 font-medium">Fix match</h2>
-            <div className="flex gap-2">
-              <input
-                value={fixQuery}
-                onChange={(e) => setFixQuery(e.target.value)}
-                placeholder={t.title}
-                className="rounded-panel bg-surface px-3 py-2 text-sm outline-none"
-              />
+        <div>
+          <button
+            className="min-h-11 text-sm text-muted"
+            aria-expanded={showFix}
+            onClick={() => setFixOpen(!showFix)}
+          >
+            {showFix ? "▾" : "▸"} Wrong match? / Change match
+          </button>
+          {showFix && (
+            <div className="mt-2">
+              <div className="flex gap-2">
+                <input
+                  value={fixQuery}
+                  onChange={(e) => setFixQuery(e.target.value)}
+                  placeholder={t.title}
+                  aria-label="Search TMDB"
+                  className="min-h-11 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
+                />
+                <button
+                  className="min-h-11 shrink-0 rounded-panel bg-accent px-4 text-sm text-white"
+                  onClick={() =>
+                    api.searchTmdb(t.kind, fixQuery || t.title).then(setHits, (e) =>
+                      toast.error(`Search failed: ${e}`),
+                    )
+                  }
+                >
+                  Search TMDB
+                </button>
+              </div>
               <button
-                className="rounded-panel bg-accent px-4 py-2 text-sm text-white"
+                className="mt-2 min-h-11 rounded-panel bg-surface px-4 text-sm"
                 onClick={() =>
-                  api.searchTmdb(t.kind, fixQuery || t.title).then(setHits)
+                  api.retryMatch(titleId).then(
+                    () => toast.info("Retrying auto-match…"),
+                    (e) => toast.error(`Retry failed: ${e}`),
+                  )
                 }
               >
-                Search TMDB
+                Retry auto-match
               </button>
+              {hits.map((h) => (
+                <button
+                  key={h.id}
+                  className="mt-2 block w-full rounded-panel bg-surface px-3 py-2 text-left text-sm"
+                  onClick={() =>
+                    api.fixMatch(titleId, h.id).then(
+                      () => { setHits([]); invalidateDetails(); },
+                      (e) => toast.error(`Fix match failed: ${e}`),
+                    )
+                  }
+                >
+                  <span className="font-medium">{h.title} ({h.year ?? "?"})</span>
+                  {h.overview && (
+                    <span className="mt-0.5 line-clamp-1 block text-xs text-muted">{h.overview}</span>
+                  )}
+                </button>
+              ))}
             </div>
-            {hits.map((h) => (
-              <button
-                key={h.id}
-                className="mt-2 block rounded-panel bg-surface px-3 py-2 text-sm"
-                onClick={() => api.fixMatch(titleId, h.id).then(invalidate)}
-              >
-                {h.title} ({h.year ?? "?"})
-              </button>
-            ))}
-          </div>
-        )}
-
-        {data.episodes.length > 0 && (
-          <div>
-            <h2 className="mb-2 font-medium">Episodes</h2>
-            {data.episodes.map((e) => (
-              <div
-                key={e.id}
-                className="flex items-center justify-between border-b border-border py-2 text-sm"
-              >
-                <span>
-                  S{String(e.season).padStart(2, "0")}E
-                  {String(e.episode).padStart(2, "0")} {e.name ?? ""}
-                  {e.file_id == null && <span className="text-muted"> (no file)</span>}
-                </span>
-                {e.file_id != null && (
-                  <button
-                    className="text-accent"
-                    onClick={() => isAndroid ? void playAndroid(e.file_id!, e.progress_seconds ?? 0) : api.playFile(e.file_id!)}
-                  >
-                    ▶
-                  </button>
-                )}
-                {e.file_id != null && (
-                  <button
-                    className={e.is_watched ? "text-success" : "text-muted"}
-                    onClick={() =>
-                      watched.mutate({ fileId: e.file_id!, watched: !e.is_watched })
-                    }
-                  >
-                    {e.is_watched ? "✓ watched" : "mark watched"}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );

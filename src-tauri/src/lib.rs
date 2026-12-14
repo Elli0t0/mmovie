@@ -56,6 +56,8 @@ pub fn run() {
             commands::rename_collection,
             commands::reorder_collection,
             commands::fetch_metadata,
+            commands::retry_match,
+            commands::set_files_watched,
             commands::get_stats,
             commands::clear_cache,
         ])
