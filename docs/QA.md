@@ -1,0 +1,22 @@
+# QA checklist (phone)
+
+Report each item ✅ / ❌, screenshot for anything visual.
+
+1. Settings → Remove both folders → Library empty (no ghost cards).
+2. Choose folder (Movies)/(Series) → names like "Movies" / "Internal storage › Movies", not content://…
+3. Progress line + "Scanning…" visible; toast "Matched N · M not found".
+4. Fetch posters VPN off → TMDB unreachable toast, titles stay pending; VPN on → match.
+5. Library first screen ≥2 full rows, no blank gap.
+6. Open title → Back → same filters + scroll position.
+7. Invincible once; Jessica Jones poster; series show year.
+8. Unwatched shows never-played; Unmatched only pending/not-found.
+9. Details back button; stars one row, tap again clears; Resume, season chips, aligned episodes.
+10. Wrong match changeable even when matched.
+11. Collections empty state, create, add from Details, rename sheet, delete confirm.
+12. Home Continue/Recent/Favorites; continue card plays on Android.
+13. Bottom nav icons + top border; toasts above it.
+
+## Desktop (Arch) mpv test
+1. Add folder via Choose folder. 2. Play a movie (mpv opens).
+3. Pause, seek, close mpv. 4. Reopen title → Resume offered.
+5. Home Continue Watching shows it.

@@ -53,3 +53,11 @@ Design tokens live in `ui/src/styles/index.css`.
 M0 bootstrap, M1 parser, M2 DB/scanner/indexer, M3 TMDB, M4 shell+library UI,
 M5 details/collections, M6 Linux playback, M7 polish/packaging,
 M8 Android foundation, M9 Android playback, M10 release.
+
+## Phase A–F additions
+
+- Migration `0002_parsed_title.sql`: `titles.parsed_title` (stable rescan
+  key) + `title_files` view (available files per title).
+- UI stores: zustand toast store + jobs store (scan/metadata progress).
+- Desktop folder picker via `tauri-plugin-dialog`; Android uses SAF plugin.
+- CSP set in `tauri.conf.json`; posters via asset protocol.

@@ -14,6 +14,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
 mmovie-core = { path = "../crates/mmovie-core" }
 rusqlite = "0.43"
 serde = { version = "1", features = ["derive"] }
