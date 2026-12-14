@@ -54,8 +54,8 @@ export default function Settings() {
   };
 
   const addAndScan = useMutation({
-    mutationFn: async () => {
-      const id = await api.addLibrary(folder.trim());
+    mutationFn: async (path?: string) => {
+      const id = await api.addLibrary((path ?? folder).trim());
       return api.scanLibrary(id);
     },
     onSuccess: (s) => {
@@ -204,6 +204,18 @@ export default function Settings() {
             {chooseFolder.isPending ? "Scanning…" : "Choose folder"}
           </button>
         ) : (
+          <div className="space-y-2">
+          <button
+            className={primaryClass}
+            disabled={addAndScan.isPending}
+            onClick={async () => {
+              const { open } = await import("@tauri-apps/plugin-dialog");
+              const picked = await open({ directory: true, multiple: false });
+              if (typeof picked === "string") addAndScan.mutate(picked);
+            }}
+          >
+            {addAndScan.isPending ? "Scanning…" : "Choose folder"}
+          </button>
           <form
             className="flex gap-2"
             onSubmit={(e) => {
@@ -226,6 +238,7 @@ export default function Settings() {
               {addAndScan.isPending ? "Scanning…" : "Add & scan"}
             </button>
           </form>
+          </div>
         )}
       </section>
 

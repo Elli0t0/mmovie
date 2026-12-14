@@ -1,4 +1,4 @@
-# Status checklist (Step 5, 2026-12-13, v0.2.2)
+# Status checklist (Step 5, 2026-12-13, v0.2.6 + Phase F (unreleased))
 
 Honest state per milestone. "Done" = implemented and, where a device
 is involved, accepted on the user's phone. CI green alone is not done.
@@ -21,8 +21,10 @@ is involved, accepted on the user's phone. CI green alone is not done.
 - Phone acceptance unconfirmed for 0.1.2–0.1.8 changes (R8, safe-area,
   Settings, filters, collections, toast, api refactor) and APK size
   after R8 (before: 11.4 MB).
-- Desktop folder picker (path text field only).
+- Desktop folder picker implemented (Phase F), awaiting Arch test.
 - Inter font: system fallback, not bundled (deliberate, size).
 - Typed API: hand-written single `api` object; ts-rs/specta not adopted.
 - `src-tauri/gen/android` generated in CI, not committed.
 - Keystore artifact from generating run: delete (auto-expires).
+
+Phases A–E implemented, awaiting phone acceptance (see QA.md).
