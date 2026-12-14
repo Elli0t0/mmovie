@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.2.3] - 2026-12-14
+
+### Added (Phase B design system, awaiting phone acceptance)
+- Toast system (zustand), bottom Sheet, RatingStars, inline icons,
+  SectionHeader, ScoreRing, gold/ambient tokens, job progress line.
+- Bottom nav icons + fixed top border; scoped query invalidations in shell.
+
 ## [0.2.2] - 2026-12-14
 
 ### Fixed (Phase A data layer, awaiting phone acceptance)
