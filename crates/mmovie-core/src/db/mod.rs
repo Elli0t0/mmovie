@@ -10,6 +10,7 @@ use std::path::Path;
 const MIGRATIONS_SLICE: &[M<'_>] = &[
     M::up(include_str!("../../migrations/0001_init.sql")),
     M::up(include_str!("../../migrations/0002_parsed_title.sql")),
+    M::up(include_str!("../../migrations/0003_release_date.sql")),
 ];
 const MIGRATIONS: Migrations<'_> = Migrations::from_slice(MIGRATIONS_SLICE);
 
@@ -169,5 +170,40 @@ mod tests {
             .query_row("SELECT count(*) FROM title_files", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 2);
+    }
+    #[test]
+    fn migration_0003_adds_release_date() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        Migrations::from_slice(&MIGRATIONS_SLICE[..2])
+            .to_latest(&mut conn)
+            .unwrap();
+        conn.execute(
+            "INSERT INTO libraries (id, location) VALUES (1, '/lib')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO titles (id, kind, title, parsed_title) VALUES (1, 'movie', 'Dune', 'Dune')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO files (library_id, location, rel_path, size, modified, title_id) \
+             VALUES (1, '/lib/Dune.mkv', 'Dune.mkv', 1, 1, 1)",
+            [],
+        )
+        .unwrap();
+        prepare(&mut conn).unwrap();
+        conn.execute(
+            "UPDATE titles SET release_date = '2021-10-22' WHERE id = 1",
+            [],
+        )
+        .unwrap();
+        let rd: Option<String> = conn
+            .query_row("SELECT release_date FROM titles WHERE id = 1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(rd.as_deref(), Some("2021-10-22"));
     }
 }
