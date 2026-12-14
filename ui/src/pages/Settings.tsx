@@ -1,16 +1,35 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { getVersion } from "@tauri-apps/api/app";
 import { androidApi, api, isAndroid } from "../api";
+import { useJobs } from "../components/jobs";
+import { toast } from "../components/toast";
+import { folderLabel } from "../folderLabel";
+
+const inputClass =
+  "min-h-11 w-full rounded-panel bg-surface px-3 text-sm outline-none";
+const labelClass = "mb-1 block text-sm text-muted";
+const btnClass =
+  "min-h-11 rounded-panel bg-surface px-4 text-sm disabled:opacity-50";
+const primaryClass =
+  "min-h-11 rounded-panel bg-accent px-4 text-sm font-medium text-white disabled:opacity-50";
 
 export default function Settings() {
   const qc = useQueryClient();
+  const job = useJobs((s) => s.job);
   const [folder, setFolder] = useState("");
-  const [message, setMessage] = useState("");
+  const [showToken, setShowToken] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState<number | null>(null);
   const libraries = useQuery({
     queryKey: ["libraries"],
     queryFn: api.listLibraries,
   });
   const stats = useQuery({ queryKey: ["stats"], queryFn: api.getStats });
+  const unmatched = useQuery({
+    queryKey: ["titles", "unmatched-count"],
+    queryFn: () => api.listTitles({ unmatched: true, limit: 5000 }),
+  });
   const settings = useQuery({
     queryKey: ["settings"],
     queryFn: api.getSettings,
@@ -19,19 +38,34 @@ export default function Settings() {
   const [proxy, setProxy] = useState<string | null>(null);
   const [language, setLanguage] = useState<string | null>(null);
   const [playerPath, setPlayerPath] = useState<string | null>(null);
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    getVersion()
+      .then(setVersion)
+      .catch(() => setVersion(null));
+  }, []);
+
+  const invalidateLibrary = () => {
+    qc.invalidateQueries({ queryKey: ["libraries"] });
+    qc.invalidateQueries({ queryKey: ["titles"] });
+    qc.invalidateQueries({ queryKey: ["continue"] });
+    qc.invalidateQueries({ queryKey: ["stats"] });
+    qc.invalidateQueries({ queryKey: ["collections"] });
+  };
 
   const addAndScan = useMutation({
     mutationFn: async () => {
       const id = await api.addLibrary(folder.trim());
       return api.scanLibrary(id);
     },
-    onSuccess: (stats) => {
-      setMessage(
-        `Scan done: ${stats.added} added, ${stats.updated} updated, ${stats.missing} missing. Metadata fetching in background.`,
+    onSuccess: (s) => {
+      setFolder("");
+      toast.success(
+        `Scan done: ${s.added} added, ${s.updated} updated, ${s.missing} missing.`,
       );
-      qc.invalidateQueries();
+      invalidateLibrary();
     },
-    onError: (e) => setMessage(String(e)),
+    onError: (e) => toast.error(String(e)),
   });
 
   const chooseFolder = useMutation({
@@ -41,11 +75,13 @@ export default function Settings() {
       const { files } = await androidApi.listVideos(uri);
       return androidApi.scanEntries(id, files);
     },
-    onSuccess: (stats) => {
-      setMessage(`Scan done: ${stats.added} added, ${stats.updated} updated, ${stats.missing} missing.`);
-      qc.invalidateQueries();
+    onSuccess: (s) => {
+      toast.success(
+        `Scan done: ${s.added} added, ${s.updated} updated, ${s.missing} missing.`,
+      );
+      invalidateLibrary();
     },
-    onError: (e) => setMessage(String(e)),
+    onError: (e) => toast.error(String(e)),
   });
 
   const rescan = useMutation({
@@ -57,10 +93,20 @@ export default function Settings() {
       return api.scanLibrary(l.id);
     },
     onSuccess: () => {
-      setMessage("Rescan done.");
-      qc.invalidateQueries();
+      toast.success("Rescan done.");
+      invalidateLibrary();
     },
-    onError: (e) => setMessage(String(e)),
+    onError: (e) => toast.error(String(e)),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => api.removeLibrary(id),
+    onSuccess: () => {
+      setConfirmRemove(null);
+      toast.success("Library removed.");
+      invalidateLibrary();
+    },
+    onError: (e) => toast.error(String(e)),
   });
 
   const save = useMutation({
@@ -72,151 +118,216 @@ export default function Settings() {
         player_linux_path:
           playerPath ?? settings.data?.player_linux_path ?? "",
       }),
-    onSuccess: () => setMessage("Settings saved."),
-    onError: (e) => setMessage(String(e)),
+    onSuccess: () => {
+      toast.success("Settings saved.");
+      qc.invalidateQueries({ queryKey: ["settings"] });
+    },
+    onError: (e) => toast.error(String(e)),
+  });
+
+  const test = useMutation({
+    mutationFn: api.testTmdb,
+    onSuccess: (msg) => toast.success(msg),
+    onError: (e) => toast.error(String(e)),
+  });
+
+  const fetchPosters = useMutation({
+    mutationFn: api.fetchMetadata,
+    onSuccess: () => toast.info("Fetching posters in background…"),
+    onError: (e) => toast.error(String(e)),
+  });
+
+  const clearCache = useMutation({
+    mutationFn: api.clearCache,
+    onSuccess: () => {
+      toast.success("Image cache cleared.");
+      qc.invalidateQueries({ queryKey: ["stats"] });
+      qc.invalidateQueries({ queryKey: ["titles"] });
+    },
+    onError: (e) => toast.error(String(e)),
   });
 
   return (
-    <div className="max-w-xl space-y-8 p-6">
-      <h1 className="text-xl font-semibold">Settings</h1>
+    <div className="mx-auto max-w-xl space-y-8 p-4 sm:p-6">
+      <h1 className="page-title">Settings</h1>
+
+      {job && (
+        <p role="status" className="text-sm text-muted">
+          {job.label}… {job.done}/{job.total}
+        </p>
+      )}
 
       <section>
         <h2 className="mb-2 font-medium">Library folders</h2>
-        {libraries.data?.map((l) => (
-          <div
-            key={l.id}
-            className="mb-2 flex items-center justify-between rounded-panel bg-surface px-3 py-2"
-          >
-            <span className="truncate text-sm">{l.location}</span>
-            <button
-              className="ml-3 shrink-0 rounded-panel bg-surface-2 px-3 py-1 text-sm"
-              onClick={() => rescan.mutate(l)}
+        {libraries.data?.map((l) => {
+          const { name, sub } = folderLabel(l.location);
+          const scanning = rescan.isPending && rescan.variables?.id === l.id;
+          return (
+            <div
+              key={l.id}
+              className="mb-2 rounded-panel bg-surface px-3 py-2"
             >
-              Rescan
-            </button>
-            <button
-              className="ml-2 shrink-0 rounded-panel bg-surface-2 px-3 py-1 text-sm text-danger"
-              onClick={() => {
-                if (window.confirm("Remove this library and its titles?")) {
-                  api
-                    .removeLibrary(l.id)
-                    .then(() => qc.invalidateQueries())
-                    .catch((e) => setMessage(String(e)));
-                }
-              }}
-            >
-              Remove
-            </button>
-          </div>
-        ))}
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{name}</p>
+                <p className="truncate text-xs text-muted">{sub}</p>
+              </div>
+              <div className="mt-2 flex gap-2">
+                <button
+                  className="min-h-11 flex-1 rounded-panel bg-surface-2 px-3 text-sm disabled:opacity-50"
+                  disabled={scanning}
+                  onClick={() => rescan.mutate(l)}
+                >
+                  {scanning ? "Scanning…" : "Rescan"}
+                </button>
+                <button
+                  className="min-h-11 flex-1 rounded-panel bg-surface-2 px-3 text-sm text-danger disabled:opacity-50"
+                  disabled={remove.isPending}
+                  onClick={() => {
+                    if (confirmRemove === l.id) remove.mutate(l.id);
+                    else setConfirmRemove(l.id);
+                  }}
+                >
+                  {confirmRemove === l.id
+                    ? "Tap again to remove"
+                    : "Remove"}
+                </button>
+              </div>
+            </div>
+          );
+        })}
         {isAndroid ? (
           <button
-            className="rounded-panel bg-accent px-4 py-2 text-sm text-white disabled:opacity-50"
+            className={primaryClass}
             disabled={chooseFolder.isPending}
             onClick={() => chooseFolder.mutate()}
           >
-            Choose folder
+            {chooseFolder.isPending ? "Scanning…" : "Choose folder"}
           </button>
         ) : (
-        <div className="flex gap-2">
-          <input
-            value={folder}
-            onChange={(e) => setFolder(e.target.value)}
-            placeholder="/home/you/Movies"
-            className="min-w-0 flex-1 rounded-panel bg-surface px-3 py-2 text-sm outline-none"
-          />
-          <button
-            className="rounded-panel bg-accent px-4 py-2 text-sm text-white disabled:opacity-50"
-            disabled={!folder.trim() || addAndScan.isPending}
-            onClick={() => addAndScan.mutate()}
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (folder.trim()) addAndScan.mutate();
+            }}
           >
-            Add &amp; scan
-          </button>
-        </div>
+            <input
+              value={folder}
+              onChange={(e) => setFolder(e.target.value)}
+              placeholder="/home/you/Movies"
+              aria-label="Library folder path"
+              className="min-h-11 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
+            />
+            <button
+              type="submit"
+              className={`${primaryClass} shrink-0`}
+              disabled={!folder.trim() || addAndScan.isPending}
+            >
+              {addAndScan.isPending ? "Scanning…" : "Add & scan"}
+            </button>
+          </form>
         )}
       </section>
 
       <section>
         <h2 className="mb-2 font-medium">TMDB</h2>
-        <label className="mb-1 block text-sm text-muted">
-          API Read Access Token
-        </label>
-        <input
-          type="password"
-          value={token ?? settings.data?.tmdb_token ?? ""}
-          onChange={(e) => setToken(e.target.value)}
-          className="mb-3 w-full rounded-panel bg-surface px-3 py-2 text-sm outline-none"
-        />
-        <label className="mb-1 block text-sm text-muted">
-          Proxy URL (optional, e.g. socks5h://127.0.0.1:1080)
-        </label>
-        <input
-          value={proxy ?? settings.data?.proxy_url ?? ""}
-          onChange={(e) => setProxy(e.target.value)}
-          className="mb-3 w-full rounded-panel bg-surface px-3 py-2 text-sm outline-none"
-        />
-        <button
-          className="rounded-panel bg-accent px-4 py-2 text-sm text-white"
-          onClick={() => save.mutate()}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
         >
-          Save
-        </button>
-        <button
-          className="ml-2 rounded-panel bg-surface px-4 py-2 text-sm"
-          onClick={() =>
-            api
-              .testTmdb()
-              .then(setMessage)
-              .catch((e) => setMessage(String(e)))
-          }
-        >
-          Test connection
-        </button>
-        <button
-          className="ml-2 rounded-panel bg-surface px-4 py-2 text-sm"
-          onClick={() =>
-            api
-              .fetchMetadata()
-              .then(() => setMessage("Fetching posters in background…"))
-              .catch((e) => setMessage(String(e)))
-          }
-        >
-          Fetch posters
-        </button>
-        <label className="mb-1 mt-4 block text-sm text-muted">
-          TMDB language (e.g. en-US, fa-IR)
-        </label>
-        <input
-          value={language ?? settings.data?.tmdb_language ?? "en-US"}
-          onChange={(e) => setLanguage(e.target.value)}
-          className="w-full rounded-panel bg-surface px-3 py-2 text-sm outline-none"
-        />
-        {!isAndroid && (
-          <>
-            <label className="mb-1 mt-4 block text-sm text-muted">
-              Linux player path (default: mpv)
-            </label>
+          <label htmlFor="tmdb-token" className={labelClass}>
+            API Read Access Token
+          </label>
+          <div className="mb-3 flex gap-2">
             <input
-              value={playerPath ?? settings.data?.player_linux_path ?? ""}
-              onChange={(e) => setPlayerPath(e.target.value)}
-              placeholder="mpv"
-              className="w-full rounded-panel bg-surface px-3 py-2 text-sm outline-none"
+              id="tmdb-token"
+              type={showToken ? "text" : "password"}
+              value={token ?? settings.data?.tmdb_token ?? ""}
+              onChange={(e) => setToken(e.target.value)}
+              className="min-h-11 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
             />
-          </>
-        )}
+            <button
+              type="button"
+              className={`${btnClass} shrink-0`}
+              onClick={() => setShowToken((v) => !v)}
+            >
+              {showToken ? "Hide" : "Show"}
+            </button>
+          </div>
+          <label htmlFor="tmdb-proxy" className={labelClass}>
+            Proxy URL (optional, e.g. socks5h://127.0.0.1:1080)
+          </label>
+          <input
+            id="tmdb-proxy"
+            value={proxy ?? settings.data?.proxy_url ?? ""}
+            onChange={(e) => setProxy(e.target.value)}
+            className={`${inputClass} mb-3`}
+          />
+          <label htmlFor="tmdb-language" className={labelClass}>
+            TMDB language (e.g. en-US, fa-IR)
+          </label>
+          <input
+            id="tmdb-language"
+            value={language ?? settings.data?.tmdb_language ?? "en-US"}
+            onChange={(e) => setLanguage(e.target.value)}
+            className={`${inputClass} mb-3`}
+          />
+          {!isAndroid && (
+            <>
+              <label htmlFor="player-path" className={labelClass}>
+                Linux player path (default: mpv)
+              </label>
+              <input
+                id="player-path"
+                value={playerPath ?? settings.data?.player_linux_path ?? ""}
+                onChange={(e) => setPlayerPath(e.target.value)}
+                placeholder="mpv"
+                className={`${inputClass} mb-3`}
+              />
+            </>
+          )}
+          <button
+            type="submit"
+            className={primaryClass}
+            disabled={save.isPending}
+          >
+            {save.isPending ? "Saving…" : "Save"}
+          </button>
+        </form>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            className={btnClass}
+            disabled={test.isPending}
+            onClick={() => test.mutate()}
+          >
+            {test.isPending ? "Testing…" : "Test connection"}
+          </button>
+          <button
+            className={btnClass}
+            disabled={fetchPosters.isPending}
+            onClick={() => fetchPosters.mutate()}
+          >
+            {fetchPosters.isPending ? "Fetching…" : "Fetch posters"}
+          </button>
+        </div>
       </section>
 
-      {message && <p className="text-sm text-muted">{message}</p>}
-
-      <section className="mt-8">
+      <section>
         <h2 className="mb-2 font-medium">Android player</h2>
         <select
-          className="rounded-panel bg-surface px-3 py-2 text-sm"
+          aria-label="Android player"
+          className="min-h-11 rounded-panel bg-surface px-3 text-sm"
           value={settings.data?.player_android_package ?? ""}
           onChange={(e) =>
             api
               .setSettings({ player_android_package: e.target.value })
-              .then(() => qc.invalidateQueries())
+              .then(() => {
+                toast.info("Saved");
+                qc.invalidateQueries({ queryKey: ["settings"] });
+              })
+              .catch((err) => toast.error(String(err)))
           }
         >
           <option value="">System chooser</option>
@@ -226,25 +337,48 @@ export default function Settings() {
           <option value="org.videolan.vlc">VLC</option>
         </select>
       </section>
-      <section className="mt-8">
+
+      <section>
         <h2 className="mb-2 font-medium">Library stats</h2>
         {stats.data && (
-          <p className="text-sm text-muted">
-            {stats.data.movies} movies · {stats.data.series} series ·{" "}
-            {stats.data.episodes} episodes · {stats.data.watched} watched ·
-            image cache {(stats.data.cache_bytes / 1048576).toFixed(1)} MB
-          </p>
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  ["Movies", stats.data.movies],
+                  ["Series", stats.data.series],
+                  ["Episodes", stats.data.episodes],
+                  ["Watched", stats.data.watched],
+                ] as const
+              ).map(([label, value]) => (
+                <div key={label} className="rounded-panel bg-surface px-3 py-3">
+                  <p className="text-lg font-semibold">{value}</p>
+                  <p className="text-xs text-muted">{label}</p>
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-sm">
+              <Link to="/library?unmatched=1" className="text-accent">
+                Unmatched: {unmatched.data?.length ?? "…"}
+              </Link>
+            </p>
+            <p className="mt-2 text-sm text-muted">
+              Image cache {(stats.data.cache_bytes / 1048576).toFixed(1)} MB
+            </p>
+          </>
         )}
         <button
-          className="mt-2 rounded-panel bg-surface px-3 py-1 text-sm"
-          onClick={() => api.clearCache().then(() => qc.invalidateQueries())}
+          className={`${btnClass} mt-2`}
+          disabled={clearCache.isPending}
+          onClick={() => clearCache.mutate()}
         >
           Clear image cache
         </button>
       </section>
 
-      <section className="mt-8">
+      <section>
         <h2 className="mb-2 font-medium">About</h2>
+        {version && <p className="mb-1 text-sm text-muted">mmovie {version}</p>}
         <p className="text-sm text-muted">
           This product uses the TMDB API but is not endorsed or certified by
           TMDB.

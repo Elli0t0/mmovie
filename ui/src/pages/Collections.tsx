@@ -1,11 +1,15 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../api";
+import { api, type Collection } from "../api";
 import PosterCard from "../components/PosterCard";
+import SectionHeader from "../components/SectionHeader";
+import Sheet from "../components/Sheet";
+import { toast } from "../components/toast";
 
 export default function Collections() {
   const qc = useQueryClient();
   const [name, setName] = useState("");
+  const [menuFor, setMenuFor] = useState<Collection | null>(null);
   const collections = useQuery({
     queryKey: ["collections"],
     queryFn: api.listCollections,
@@ -14,109 +18,200 @@ export default function Collections() {
     queryKey: ["titles", "all"],
     queryFn: () => api.listTitles({ limit: 5000 }),
   });
+  const invalidate = () =>
+    qc.invalidateQueries({ queryKey: ["collections"] });
   const create = useMutation({
     mutationFn: () => api.createCollection(name.trim()),
     onSuccess: () => {
       setName("");
-      qc.invalidateQueries();
+      invalidate();
     },
-  });
-  const remove = useMutation({
-    mutationFn: (id: number) => api.deleteCollection(id),
-    onSuccess: () => qc.invalidateQueries(),
+    onError: (e) => toast.error(String(e)),
   });
 
   const byId = new Map(titles.data?.map((t) => [t.id, t]));
 
+  const move = (c: Collection, id: number, dir: -1 | 1) => {
+    const ids = [...c.title_ids];
+    const i = ids.indexOf(id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    api
+      .reorderCollection(c.id, ids)
+      .then(invalidate)
+      .catch((e) => toast.error(String(e)));
+  };
+
   return (
-    <div className="p-6">
-      <h1 className="mb-4 text-xl font-semibold">Collections</h1>
-      <div className="mb-6 flex gap-2">
+    <div className="ambient-cool min-h-full py-4">
+      <h1 className="page-title px-4 pb-4">Collections</h1>
+      <form
+        className="mb-6 flex gap-2 px-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) create.mutate();
+        }}
+      >
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="New collection"
-          className="rounded-panel bg-surface px-3 py-2 text-sm outline-none"
+          aria-label="New collection name"
+          className="min-h-11 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
         />
         <button
-          className="rounded-panel bg-accent px-4 py-2 text-sm text-white disabled:opacity-50"
-          disabled={!name.trim()}
-          onClick={() => create.mutate()}
+          type="submit"
+          className="min-h-11 shrink-0 rounded-panel bg-accent px-4 text-sm font-medium text-white disabled:opacity-50"
+          disabled={!name.trim() || create.isPending}
         >
           Create
         </button>
-      </div>
+      </form>
+
+      {collections.data?.length === 0 && (
+        <p className="px-4 text-sm text-muted">
+          No collections yet. Create one above, then add titles from a
+          title&apos;s page.
+        </p>
+      )}
+
       {collections.data?.map((c) => (
         <section key={c.id} className="mb-8">
-          <div className="mb-2 flex items-center gap-3">
-            <h2 className="font-medium">{c.name}</h2>
+          <div className="flex items-start">
+            <div className="min-w-0 flex-1">
+              <SectionHeader title={c.name} count={c.title_ids.length} />
+            </div>
             <button
-              className="text-sm text-muted"
-              onClick={() => {
-                const next = window.prompt("Rename collection", c.name);
-                if (next?.trim()) {
-                  api
-                    .renameCollection(c.id, next.trim())
-                    .then(() => qc.invalidateQueries());
-                }
-              }}
+              aria-label={`Options for ${c.name}`}
+              className="mr-2 grid size-11 shrink-0 place-items-center rounded-panel text-lg text-muted"
+              onClick={() => setMenuFor(c)}
             >
-              Rename
-            </button>
-            <button
-              className="text-sm text-danger"
-              onClick={() => remove.mutate(c.id)}
-            >
-              Delete
+              ⋯
             </button>
           </div>
-          <div className="flex gap-4 overflow-x-auto pb-2">
-            {c.title_ids.map((id) => {
-              const t = byId.get(id);
-              return t ? (
-                <div key={id} className="w-36 shrink-0">
-                  <PosterCard title={t} />
-                  <div className="mt-1 flex gap-2">
-                    <button
-                      className="min-h-11 flex-1 rounded-panel bg-surface text-sm"
-                      onClick={() => {
-                        const ids = [...c.title_ids];
-                        const i = ids.indexOf(id);
-                        if (i > 0) {
-                          [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
-                          api
-                            .reorderCollection(c.id, ids)
-                            .then(() => qc.invalidateQueries());
-                        }
-                      }}
-                    >
-                      ←
-                    </button>
-                    <button
-                      className="min-h-11 flex-1 rounded-panel bg-surface text-sm"
-                      onClick={() => {
-                        const ids = [...c.title_ids];
-                        const i = ids.indexOf(id);
-                        if (i < ids.length - 1) {
-                          [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]];
-                          api
-                            .reorderCollection(c.id, ids)
-                            .then(() => qc.invalidateQueries());
-                        }
-                      }}
-                    >
-                      →
-                    </button>
+          {c.title_ids.length === 0 ? (
+            <p className="px-4 text-sm text-muted">
+              Empty. Add titles from their details page.
+            </p>
+          ) : (
+            <div className="grid grid-cols-3 gap-3 px-4 sm:grid-cols-4 lg:grid-cols-6">
+              {c.title_ids.map((id, i) => {
+                const t = byId.get(id);
+                if (!t) return null;
+                return (
+                  <div key={id} className="relative">
+                    <PosterCard title={t} />
+                    <div className="absolute right-1 top-1 flex gap-1">
+                      <button
+                        aria-label={`Move ${t.title} earlier`}
+                        disabled={i === 0}
+                        onClick={() => move(c, id, -1)}
+                        className="grid size-8 place-items-center rounded-full bg-black/60 text-sm text-white disabled:opacity-30"
+                      >
+                        ←
+                      </button>
+                      <button
+                        aria-label={`Move ${t.title} later`}
+                        disabled={i === c.title_ids.length - 1}
+                        onClick={() => move(c, id, 1)}
+                        className="grid size-8 place-items-center rounded-full bg-black/60 text-sm text-white disabled:opacity-30"
+                      >
+                        →
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ) : null;
-            })}
-            {c.title_ids.length === 0 && (
-              <p className="text-sm text-muted">Empty. Add titles from their details page.</p>
-            )}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       ))}
+
+      {menuFor && (
+        <CollectionSheet
+          collection={menuFor}
+          onClose={() => setMenuFor(null)}
+        />
+      )}
     </div>
+  );
+}
+
+function CollectionSheet({
+  collection,
+  onClose,
+}: {
+  collection: Collection;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const [rename, setRename] = useState(collection.name);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["collections"] });
+    qc.invalidateQueries({ queryKey: ["details"] });
+  };
+  const renameMut = useMutation({
+    mutationFn: () => api.renameCollection(collection.id, rename.trim()),
+    onSuccess: () => {
+      invalidate();
+      onClose();
+    },
+    onError: (e) => toast.error(String(e)),
+  });
+  const deleteMut = useMutation({
+    mutationFn: () => api.deleteCollection(collection.id),
+    onSuccess: () => {
+      invalidate();
+      onClose();
+    },
+    onError: (e) => toast.error(String(e)),
+  });
+
+  return (
+    <Sheet open onClose={onClose} title={collection.name}>
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (rename.trim() && rename.trim() !== collection.name)
+            renameMut.mutate();
+        }}
+      >
+        <label htmlFor="collection-rename" className="block text-sm text-muted">
+          Name
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="collection-rename"
+            value={rename}
+            onChange={(e) => setRename(e.target.value)}
+            className="min-h-11 min-w-0 flex-1 rounded-panel bg-surface-2 px-3 text-sm outline-none"
+          />
+          <button
+            type="submit"
+            disabled={
+              !rename.trim() ||
+              rename.trim() === collection.name ||
+              renameMut.isPending
+            }
+            className="min-h-11 shrink-0 rounded-panel bg-accent px-4 text-sm font-medium text-white disabled:opacity-50"
+          >
+            Rename
+          </button>
+        </div>
+      </form>
+      <button
+        disabled={deleteMut.isPending}
+        onClick={() => {
+          if (confirmDelete) deleteMut.mutate();
+          else setConfirmDelete(true);
+        }}
+        className="mt-6 min-h-11 w-full rounded-panel bg-danger px-4 text-sm font-medium text-white disabled:opacity-50"
+      >
+        {confirmDelete ? "Tap again to confirm" : "Delete collection"}
+      </button>
+    </Sheet>
   );
 }
