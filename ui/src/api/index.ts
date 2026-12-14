@@ -52,6 +52,7 @@ const apiBase = {
     watched?: boolean;
     minPersonal?: number;
     unmatched?: boolean;
+    favorite?: boolean;
   }) =>
     invoke<Title[]>("list_titles", {
       kind: args.kind ?? null,
@@ -65,6 +66,7 @@ const apiBase = {
       watched: args.watched ?? null,
       minPersonal: args.minPersonal ?? null,
       unmatched: args.unmatched ?? null,
+      favorite: args.favorite ?? null,
     }),
   getSettings: () => invoke<Record<string, string>>("get_settings"),
   setSettings: (values: Record<string, string>) =>

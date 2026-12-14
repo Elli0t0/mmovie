@@ -1,12 +1,34 @@
 //! Background metadata job: match pending titles against TMDB, fill
-//! details/episodes, cache images. Safe to run while the UI is usable;
-//! the DB lock is only held for short queries, never across network I/O.
+//! details/episodes, cache images. DB lock only for short queries.
+//!
+//! Failure rules: network/search failure leaves title `pending` (never
+//! `not_found`); only a successful search with no confident hit marks
+//! `not_found`. Image failures counted, repairable later. Duplicate
+//! TMDB ids merge into the existing row.
 
-use crate::error::Result;
+use crate::error::{CoreError, Result};
 use crate::images::ImageCache;
+use crate::tmdb::models::{MovieDetails, SearchHit, TvDetails};
 use crate::tmdb::{matcher::pick_best, Tmdb};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct EnrichSummary {
+    pub matched: usize,
+    pub not_found: usize,
+    pub failed: usize,
+    pub images_failed: usize,
+}
+
+impl EnrichSummary {
+    pub fn merge(&mut self, other: EnrichSummary) {
+        self.matched += other.matched;
+        self.not_found += other.not_found;
+        self.failed += other.failed;
+        self.images_failed += other.images_failed;
+    }
+}
 
 struct Pending {
     id: i64,
@@ -17,7 +39,8 @@ struct Pending {
 
 fn pending_titles(conn: &Connection) -> Result<Vec<Pending>> {
     let mut stmt = conn.prepare(
-        "SELECT id, kind, title, year FROM titles WHERE match_status = 'pending' ORDER BY id",
+        "SELECT id, kind, COALESCE(parsed_title, title), year FROM titles \
+         WHERE match_status = 'pending' ORDER BY id",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(Pending {
@@ -49,163 +72,433 @@ fn cast_json(cast: &[crate::tmdb::models::CastMember]) -> String {
     serde_json::Value::Array(items).to_string()
 }
 
-/// Enrich all pending titles. `on_progress(done, total)` after each title.
-/// Returns how many titles were matched.
+fn genres_json(genres: &[crate::tmdb::models::Genre]) -> String {
+    let names: Vec<&str> = genres.iter().map(|g| g.name.as_str()).collect();
+    serde_json::to_string(&names).unwrap_or_default()
+}
+
+fn year_of(date: &Option<String>) -> Option<u16> {
+    date.as_deref()
+        .and_then(|d| d.get(..4))
+        .and_then(|y| y.parse().ok())
+}
+
+pub struct MatchFields {
+    pub tmdb_id: i64,
+    pub title: String,
+    pub original_title: Option<String>,
+    pub year: Option<u16>,
+    pub overview: Option<String>,
+    pub tagline: Option<String>,
+    pub runtime_min: Option<i64>,
+    pub genres_json: String,
+    pub cast_json: String,
+    pub rating: Option<f64>,
+    pub poster: Option<String>,
+    pub backdrop: Option<String>,
+}
+
+impl MatchFields {
+    fn from_movie(d: &MovieDetails, poster: Option<String>, backdrop: Option<String>) -> Self {
+        Self {
+            tmdb_id: d.id,
+            title: d.title.clone(),
+            original_title: d.original_title.clone(),
+            year: year_of(&d.release_date),
+            overview: d.overview.clone(),
+            tagline: d.tagline.clone(),
+            runtime_min: d.runtime,
+            genres_json: genres_json(&d.genres),
+            cast_json: cast_json(&d.credits.cast),
+            rating: d.vote_average,
+            poster,
+            backdrop,
+        }
+    }
+    fn from_tv(d: &TvDetails, poster: Option<String>, backdrop: Option<String>) -> Self {
+        Self {
+            tmdb_id: d.id,
+            title: d.name.clone(),
+            original_title: d.original_name.clone(),
+            year: year_of(&d.first_air_date),
+            overview: d.overview.clone(),
+            tagline: d.tagline.clone(),
+            runtime_min: d.episode_run_time.first().copied(),
+            genres_json: genres_json(&d.genres),
+            cast_json: cast_json(&d.credits.cast),
+            rating: d.vote_average,
+            poster,
+            backdrop,
+        }
+    }
+}
+
+/// Move everything from `dup` into `keep`, then delete `dup`.
+fn merge_into(conn: &Connection, dup: i64, keep: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE files SET title_id = ?1 WHERE title_id = ?2",
+        params![keep, dup],
+    )?;
+    let eps: Vec<(i64, i64, i64)> = {
+        let mut st =
+            conn.prepare("SELECT id, season, episode FROM episodes WHERE series_id = ?1")?;
+        let mapped = st.query_map([dup], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let mut v = Vec::new();
+        for r in mapped {
+            v.push(r?);
+        }
+        v
+    };
+    for (eid, season, episode) in eps {
+        let same: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM episodes WHERE series_id = ?1 AND season = ?2 AND episode = ?3",
+                params![keep, season, episode],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match same {
+            Some(k) => {
+                conn.execute(
+                    "UPDATE files SET episode_id = ?1 WHERE episode_id = ?2",
+                    params![k, eid],
+                )?;
+            }
+            None => {
+                conn.execute(
+                    "UPDATE episodes SET series_id = ?1 WHERE id = ?2",
+                    params![keep, eid],
+                )?;
+            }
+        }
+    }
+    conn.execute(
+        "INSERT OR IGNORE INTO collection_items (collection_id, title_id, position) \
+         SELECT collection_id, ?1, position FROM collection_items WHERE title_id = ?2",
+        params![keep, dup],
+    )?;
+    conn.execute(
+        "INSERT OR IGNORE INTO user_data (title_id, rating, notes, favorite) \
+         SELECT ?1, rating, notes, favorite FROM user_data WHERE title_id = ?2",
+        params![keep, dup],
+    )?;
+    conn.execute("DELETE FROM titles WHERE id = ?1", [dup])?;
+    Ok(())
+}
+
+/// Save a match, merging into an existing row if this TMDB id is
+/// already known. Returns the id that survives.
+fn save_match(
+    conn: &Connection,
+    title_id: i64,
+    kind: &str,
+    f: &MatchFields,
+    status: &str,
+) -> Result<i64> {
+    let tx = conn.unchecked_transaction()?;
+    let dup: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM titles WHERE kind = ?1 AND tmdb_id = ?2 AND id <> ?3",
+            params![kind, f.tmdb_id, title_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let target = match dup {
+        Some(keep) => {
+            merge_into(&tx, title_id, keep)?;
+            keep
+        }
+        None => title_id,
+    };
+    tx.execute(
+        "UPDATE titles SET tmdb_id = ?1, title = ?2, original_title = ?3, year = ?4, \
+         overview = ?5, tagline = ?6, runtime_min = ?7, genres = ?8, cast_json = ?9, \
+         tmdb_rating = ?10, poster_path = COALESCE(?11, poster_path), \
+         backdrop_path = COALESCE(?12, backdrop_path), match_status = ?13 WHERE id = ?14",
+        params![
+            f.tmdb_id,
+            f.title,
+            f.original_title,
+            f.year.map(|y| y as i64),
+            f.overview,
+            f.tagline,
+            f.runtime_min,
+            f.genres_json,
+            f.cast_json,
+            f.rating,
+            f.poster,
+            f.backdrop,
+            status,
+            target
+        ],
+    )?;
+    tx.commit()?;
+    Ok(target)
+}
+
+/// Download one image; error is logged and reported for counting.
+async fn fetch_image(
+    images: &ImageCache,
+    tmdb: &Tmdb,
+    kind: &str,
+    path: &Option<String>,
+) -> (Option<String>, bool) {
+    let Some(path) = path else {
+        return (None, false);
+    };
+    match images.ensure(tmdb.http(), kind, path).await {
+        Ok(p) => (p, false),
+        Err(e) => {
+            eprintln!("mmovie: image download failed ({kind}{path}): {e}");
+            (None, true)
+        }
+    }
+}
+
+enum Lookup {
+    Hit(SearchHit),
+    NoMatch,
+    Failed(String),
+}
+
+async fn lookup(tmdb: &Tmdb, p: &Pending) -> Lookup {
+    let query = p.title.replace('-', " ");
+    let search = |year: Option<u16>| {
+        let query = &query;
+        async move {
+            if p.kind == "series" {
+                tmdb.search_tv(query, year).await
+            } else {
+                tmdb.search_movie(query, year).await
+            }
+        }
+    };
+    let hits = match search(p.year).await {
+        Ok(h) if h.is_empty() && p.year.is_some() => search(None).await,
+        other => other,
+    };
+    match hits {
+        Ok(h) => match pick_best(&h, &p.title, p.year) {
+            Some(x) => Lookup::Hit(x.clone()),
+            None => Lookup::NoMatch,
+        },
+        Err(e) => Lookup::Failed(e.to_string()),
+    }
+}
+
+/// Fill episode names/etc. for a matched series (surviving id).
+async fn fill_episodes(
+    db: &Arc<Mutex<Connection>>,
+    tmdb: &Tmdb,
+    series_id: i64,
+    tmdb_id: i64,
+) -> Result<()> {
+    let seasons: Vec<i64> = {
+        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = conn.prepare("SELECT DISTINCT season FROM episodes WHERE series_id = ?1")?;
+        let rows = stmt.query_map(params![series_id], |r| r.get(0))?;
+        let mut v = Vec::new();
+        for r in rows {
+            v.push(r?);
+        }
+        v
+    };
+    for season in seasons {
+        match tmdb.season_details(tmdb_id, season).await {
+            Ok(sd) => {
+                let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                for ep in &sd.episodes {
+                    if let Err(e) = conn.execute(
+                        "UPDATE episodes SET name = ?1, overview = ?2, still_path = ?3, \
+                         runtime_min = ?4, air_date = ?5 \
+                         WHERE series_id = ?6 AND season = ?7 AND episode = ?8",
+                        params![
+                            ep.name,
+                            ep.overview,
+                            ep.still_path,
+                            ep.runtime,
+                            ep.air_date,
+                            series_id,
+                            season,
+                            ep.episode_number
+                        ],
+                    ) {
+                        eprintln!("mmovie: episode update failed: {e}");
+                    }
+                }
+            }
+            Err(e) => eprintln!("mmovie: season details failed (s{season}): {e}"),
+        }
+    }
+    Ok(())
+}
+
+/// Enrich all pending titles. `on_progress(done, total)` after each
+/// title. Aborts after 3 consecutive lookup failures (TMDB likely
+/// unreachable), leaving the rest `pending`.
 pub async fn enrich_pending(
     db: &Arc<Mutex<Connection>>,
     tmdb: &Tmdb,
     images: &ImageCache,
     mut on_progress: impl FnMut(usize, usize) + Send,
-) -> Result<usize> {
+) -> Result<EnrichSummary> {
     let pending = {
         let conn = db.lock().unwrap_or_else(|e| e.into_inner());
         pending_titles(&conn)?
     };
     let total = pending.len();
-    let mut matched = 0;
+    let mut summary = EnrichSummary::default();
+    let mut consecutive_failures = 0usize;
 
     for (i, p) in pending.iter().enumerate() {
-        let hits = if p.kind == "series" {
-            tmdb.search_tv(&p.title.replace('-', " "), p.year).await
-        } else {
-            tmdb.search_movie(&p.title.replace('-', " "), p.year).await
-        };
-        let hit = match hits {
-            Ok(h) => pick_best(&h, &p.title, p.year).cloned(),
-            Err(_) => None,
-        };
-        let Some(hit) = hit else {
-            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
-            conn.execute(
-                "UPDATE titles SET match_status = 'not_found' WHERE id = ?1",
-                params![p.id],
-            )?;
-            on_progress(i + 1, total);
-            continue;
-        };
-
-        if p.kind == "series" {
-            if let Ok(d) = tmdb.tv_details(hit.id).await {
-                let poster = match &d.poster_path {
-                    Some(path) => images
-                        .ensure(tmdb.http(), "posters", path)
-                        .await
-                        .ok()
-                        .flatten(),
-                    None => None,
-                };
-                let backdrop = match &d.backdrop_path {
-                    Some(path) => images
-                        .ensure(tmdb.http(), "backdrops", path)
-                        .await
-                        .ok()
-                        .flatten(),
-                    None => None,
-                };
-                let seasons: Vec<i64> = {
-                    let conn = db.lock().unwrap_or_else(|e| e.into_inner());
-                    let mut stmt =
-                        conn.prepare("SELECT DISTINCT season FROM episodes WHERE series_id = ?1")?;
-                    let rows = stmt.query_map(params![p.id], |r| r.get(0))?;
-                    let mut v = Vec::new();
-                    for r in rows {
-                        v.push(r?);
-                    }
-                    v
-                };
-                for season in seasons {
-                    if let Ok(sd) = tmdb.season_details(hit.id, season).await {
-                        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
-                        for ep in &sd.episodes {
-                            conn.execute(
-                                "UPDATE episodes SET name = ?1, overview = ?2, \
-                                 still_path = ?3, runtime_min = ?4, air_date = ?5 \
-                                 WHERE series_id = ?6 AND season = ?7 AND episode = ?8",
-                                params![
-                                    ep.name,
-                                    ep.overview,
-                                    ep.still_path,
-                                    ep.runtime,
-                                    ep.air_date,
-                                    p.id,
-                                    season,
-                                    ep.episode_number
-                                ],
-                            )
-                            .ok();
-                        }
-                    }
+        match lookup(tmdb, p).await {
+            Lookup::Failed(e) => {
+                eprintln!("mmovie: TMDB search failed for {}: {e}", p.title);
+                summary.failed += 1;
+                consecutive_failures += 1;
+                on_progress(i + 1, total);
+                if consecutive_failures >= 3 {
+                    return Err(CoreError::Other(
+                        "TMDB unreachable — check token / proxy / VPN".into(),
+                    ));
                 }
-                let genres: Vec<&str> = d.genres.iter().map(|g| g.name.as_str()).collect();
+            }
+            Lookup::NoMatch => {
+                consecutive_failures = 0;
                 let conn = db.lock().unwrap_or_else(|e| e.into_inner());
                 conn.execute(
-                    "UPDATE titles SET tmdb_id = ?1, title = ?2, original_title = ?3, \
-                     overview = ?4, tagline = ?5, runtime_min = ?6, genres = ?7, \
-                     cast_json = ?8, tmdb_rating = ?9, poster_path = ?10, \
-                     backdrop_path = ?11, match_status = 'matched' WHERE id = ?12",
-                    params![
-                        d.id,
-                        d.name,
-                        d.original_name,
-                        d.overview,
-                        d.tagline,
-                        d.episode_run_time.first(),
-                        serde_json::to_string(&genres).unwrap_or_default(),
-                        cast_json(&d.credits.cast),
-                        d.vote_average,
-                        poster,
-                        backdrop,
-                        p.id
-                    ],
-                )
-                .ok();
-                matched += 1;
+                    "UPDATE titles SET match_status = 'not_found' WHERE id = ?1",
+                    params![p.id],
+                )?;
+                summary.not_found += 1;
+                on_progress(i + 1, total);
             }
-        } else if let Ok(d) = tmdb.movie_details(hit.id).await {
-            let poster = match &d.poster_path {
-                Some(path) => images
-                    .ensure(tmdb.http(), "posters", path)
-                    .await
-                    .ok()
-                    .flatten(),
-                None => None,
-            };
-            let backdrop = match &d.backdrop_path {
-                Some(path) => images
-                    .ensure(tmdb.http(), "backdrops", path)
-                    .await
-                    .ok()
-                    .flatten(),
-                None => None,
-            };
-            let genres: Vec<&str> = d.genres.iter().map(|g| g.name.as_str()).collect();
+            Lookup::Hit(hit) => {
+                consecutive_failures = 0;
+                let saved = if p.kind == "series" {
+                    match tmdb.tv_details(hit.id).await {
+                        Ok(d) => {
+                            let (poster, pf) =
+                                fetch_image(images, tmdb, "posters", &d.poster_path).await;
+                            let (backdrop, bf) =
+                                fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
+                            summary.images_failed += pf as usize + bf as usize;
+                            let fields = MatchFields::from_tv(&d, poster, backdrop);
+                            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                            Some(save_match(&conn, p.id, &p.kind, &fields, "matched")?)
+                        }
+                        Err(e) => {
+                            eprintln!("mmovie: tv details failed for {}: {e}", p.title);
+                            summary.failed += 1;
+                            None
+                        }
+                    }
+                } else {
+                    match tmdb.movie_details(hit.id).await {
+                        Ok(d) => {
+                            let (poster, pf) =
+                                fetch_image(images, tmdb, "posters", &d.poster_path).await;
+                            let (backdrop, bf) =
+                                fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
+                            summary.images_failed += pf as usize + bf as usize;
+                            let fields = MatchFields::from_movie(&d, poster, backdrop);
+                            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                            Some(save_match(&conn, p.id, &p.kind, &fields, "matched")?)
+                        }
+                        Err(e) => {
+                            eprintln!("mmovie: movie details failed for {}: {e}", p.title);
+                            summary.failed += 1;
+                            None
+                        }
+                    }
+                };
+                if let Some(surviving) = saved {
+                    summary.matched += 1;
+                    if p.kind == "series" {
+                        fill_episodes(db, tmdb, surviving, hit.id).await?;
+                    }
+                }
+                on_progress(i + 1, total);
+            }
+        }
+    }
+    Ok(summary)
+}
+
+struct RepairCandidate {
+    id: i64,
+    kind: String,
+    tmdb_id: i64,
+}
+
+fn repair_candidates(conn: &Connection, limit: i64) -> Result<Vec<RepairCandidate>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, kind, tmdb_id FROM titles \
+         WHERE match_status IN ('matched', 'manual') AND tmdb_id IS NOT NULL \
+           AND poster_path IS NULL ORDER BY id LIMIT ?1",
+    )?;
+    let rows = stmt.query_map([limit], |r| {
+        Ok(RepairCandidate {
+            id: r.get(0)?,
+            kind: r.get(1)?,
+            tmdb_id: r.get(2)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+/// Re-try poster/backdrop downloads for matched titles with no poster.
+/// Caps at 50 per run. `matched` counts posters repaired.
+pub async fn repair_missing_posters(
+    db: &Arc<Mutex<Connection>>,
+    tmdb: &Tmdb,
+    images: &ImageCache,
+) -> Result<EnrichSummary> {
+    let candidates = {
+        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+        repair_candidates(&conn, 50)?
+    };
+    let mut summary = EnrichSummary::default();
+    for c in candidates {
+        let (poster_path, backdrop_path) = if c.kind == "series" {
+            match tmdb.tv_details(c.tmdb_id).await {
+                Ok(d) => (d.poster_path, d.backdrop_path),
+                Err(e) => {
+                    eprintln!("mmovie: repair tv details failed ({}): {e}", c.id);
+                    summary.failed += 1;
+                    continue;
+                }
+            }
+        } else {
+            match tmdb.movie_details(c.tmdb_id).await {
+                Ok(d) => (d.poster_path, d.backdrop_path),
+                Err(e) => {
+                    eprintln!("mmovie: repair movie details failed ({}): {e}", c.id);
+                    summary.failed += 1;
+                    continue;
+                }
+            }
+        };
+        let (poster, pf) = fetch_image(images, tmdb, "posters", &poster_path).await;
+        let (backdrop, bf) = fetch_image(images, tmdb, "backdrops", &backdrop_path).await;
+        summary.images_failed += pf as usize + bf as usize;
+        if poster.is_some() || backdrop.is_some() {
             let conn = db.lock().unwrap_or_else(|e| e.into_inner());
             conn.execute(
-                "UPDATE titles SET tmdb_id = ?1, title = ?2, original_title = ?3, \
-                 overview = ?4, tagline = ?5, runtime_min = ?6, genres = ?7, \
-                 cast_json = ?8, tmdb_rating = ?9, poster_path = ?10, \
-                 backdrop_path = ?11, match_status = 'matched' WHERE id = ?12",
-                params![
-                    d.id,
-                    d.title,
-                    d.original_title,
-                    d.overview,
-                    d.tagline,
-                    d.runtime,
-                    serde_json::to_string(&genres).unwrap_or_default(),
-                    cast_json(&d.credits.cast),
-                    d.vote_average,
-                    poster,
-                    backdrop,
-                    p.id
-                ],
-            )
-            .ok();
-            matched += 1;
+                "UPDATE titles SET poster_path = COALESCE(?1, poster_path), \
+                 backdrop_path = COALESCE(?2, backdrop_path) WHERE id = ?3",
+                params![poster, backdrop, c.id],
+            )?;
+            if poster.is_some() {
+                summary.matched += 1;
+            }
         }
-        on_progress(i + 1, total);
     }
-    Ok(matched)
+    Ok(summary)
 }
 
 /// Apply a user-chosen TMDB match ("Fix match" dialog).
@@ -226,82 +519,186 @@ pub async fn apply_manual_match(
     };
     if kind == "series" {
         let d = tmdb.tv_details(tmdb_id).await?;
-        let poster = match &d.poster_path {
-            Some(p) => images
-                .ensure(tmdb.http(), "posters", p)
-                .await
-                .ok()
-                .flatten(),
-            None => None,
+        let (poster, _) = fetch_image(images, tmdb, "posters", &d.poster_path).await;
+        let (backdrop, _) = fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
+        let fields = MatchFields::from_tv(&d, poster, backdrop);
+        let surviving = {
+            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+            save_match(&conn, title_id, &kind, &fields, "manual")?
         };
-        let backdrop = match &d.backdrop_path {
-            Some(p) => images
-                .ensure(tmdb.http(), "backdrops", p)
-                .await
-                .ok()
-                .flatten(),
-            None => None,
-        };
-        let genres: Vec<&str> = d.genres.iter().map(|g| g.name.as_str()).collect();
-        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
-        conn.execute(
-            "UPDATE titles SET tmdb_id=?1, title=?2, original_title=?3, overview=?4, \
-             tagline=?5, runtime_min=?6, genres=?7, cast_json=?8, tmdb_rating=?9, \
-             poster_path=?10, backdrop_path=?11, match_status='manual' WHERE id=?12",
-            params![
-                d.id,
-                d.name,
-                d.original_name,
-                d.overview,
-                d.tagline,
-                d.episode_run_time.first(),
-                serde_json::to_string(&genres).unwrap_or_default(),
-                cast_json(&d.credits.cast),
-                d.vote_average,
-                poster,
-                backdrop,
-                title_id
-            ],
-        )?;
+        fill_episodes(db, tmdb, surviving, tmdb_id).await?;
     } else {
         let d = tmdb.movie_details(tmdb_id).await?;
-        let poster = match &d.poster_path {
-            Some(p) => images
-                .ensure(tmdb.http(), "posters", p)
-                .await
-                .ok()
-                .flatten(),
-            None => None,
-        };
-        let backdrop = match &d.backdrop_path {
-            Some(p) => images
-                .ensure(tmdb.http(), "backdrops", p)
-                .await
-                .ok()
-                .flatten(),
-            None => None,
-        };
-        let genres: Vec<&str> = d.genres.iter().map(|g| g.name.as_str()).collect();
+        let (poster, _) = fetch_image(images, tmdb, "posters", &d.poster_path).await;
+        let (backdrop, _) = fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
+        let fields = MatchFields::from_movie(&d, poster, backdrop);
         let conn = db.lock().unwrap_or_else(|e| e.into_inner());
-        conn.execute(
-            "UPDATE titles SET tmdb_id=?1, title=?2, original_title=?3, overview=?4, \
-             tagline=?5, runtime_min=?6, genres=?7, cast_json=?8, tmdb_rating=?9, \
-             poster_path=?10, backdrop_path=?11, match_status='manual' WHERE id=?12",
-            params![
-                d.id,
-                d.title,
-                d.original_title,
-                d.overview,
-                d.tagline,
-                d.runtime,
-                serde_json::to_string(&genres).unwrap_or_default(),
-                cast_json(&d.credits.cast),
-                d.vote_average,
-                poster,
-                backdrop,
-                title_id
-            ],
-        )?;
+        save_match(&conn, title_id, &kind, &fields, "manual")?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::open_in_memory;
+
+    fn fields(tmdb_id: i64, title: &str) -> MatchFields {
+        MatchFields {
+            tmdb_id,
+            title: title.into(),
+            original_title: None,
+            year: Some(2021),
+            overview: None,
+            tagline: None,
+            runtime_min: None,
+            genres_json: "[]".into(),
+            cast_json: "[]".into(),
+            rating: Some(8.0),
+            poster: Some("posters/x.jpg".into()),
+            backdrop: None,
+        }
+    }
+
+    #[test]
+    fn save_match_writes_year() {
+        let conn = open_in_memory().unwrap();
+        conn.execute(
+            "INSERT INTO titles (id, kind, title, parsed_title) \
+             VALUES (1, 'series', 'Invincible', 'Invincible')",
+            [],
+        )
+        .unwrap();
+        let id = save_match(&conn, 1, "series", &fields(123, "INVINCIBLE"), "matched").unwrap();
+        assert_eq!(id, 1);
+        let (year, status): (Option<i64>, String) = conn
+            .query_row(
+                "SELECT year, match_status FROM titles WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(year, Some(2021));
+        assert_eq!(status, "matched");
+    }
+
+    #[test]
+    fn save_match_merges_duplicate_tmdb_id() {
+        let conn = open_in_memory().unwrap();
+        conn.execute(
+            "INSERT INTO libraries (id, location) VALUES (1, '/lib')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO titles (id, kind, title, parsed_title, tmdb_id, match_status) \
+             VALUES (1, 'series', 'INVINCIBLE', 'Invincible', 123, 'matched')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO titles (id, kind, title, parsed_title) \
+             VALUES (2, 'series', 'Invincible', 'Invincible')",
+            [],
+        )
+        .unwrap();
+        for (eid, series, ep) in [(1, 1, 1), (2, 2, 1), (3, 2, 2)] {
+            conn.execute(
+                "INSERT INTO episodes (id, series_id, season, episode) VALUES (?1, ?2, 1, ?3)",
+                params![eid, series, ep],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO files (library_id, location, rel_path, size, modified, episode_id) \
+                 VALUES (1, ?1, ?1, 1, 1, ?2)",
+                params![format!("/lib/e{eid}.mkv"), eid],
+            )
+            .unwrap();
+        }
+        conn.execute("INSERT INTO collections (id, name) VALUES (1, 'Favs')", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO collection_items (collection_id, title_id) VALUES (1, 2)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO user_data (title_id, rating, favorite) VALUES (2, 9, 1)",
+            [],
+        )
+        .unwrap();
+
+        let surviving =
+            save_match(&conn, 2, "series", &fields(123, "INVINCIBLE"), "matched").unwrap();
+        assert_eq!(surviving, 1);
+        let titles: i64 = conn
+            .query_row("SELECT count(*) FROM titles", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(titles, 1);
+        let eps: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM episodes WHERE series_id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(eps, 2);
+        let files: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM files f JOIN episodes e ON e.id = f.episode_id \
+                 WHERE e.series_id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(files, 3);
+        let (rating, favorite): (Option<f64>, i64) = conn
+            .query_row(
+                "SELECT rating, favorite FROM user_data WHERE title_id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((rating, favorite), (Some(9.0), 1));
+        let in_collection: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM collection_items WHERE title_id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(in_collection, 1);
+    }
+
+    #[test]
+    fn repair_candidates_only_matched_without_poster_capped() {
+        let conn = open_in_memory().unwrap();
+        for i in 1..=60 {
+            conn.execute(
+                "INSERT INTO titles (kind, title, tmdb_id, match_status) \
+                 VALUES ('movie', ?1, ?2, 'matched')",
+                params![format!("M{i}"), i],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path) \
+             VALUES ('movie', 'HasPoster', 999, 'matched', 'posters/a.jpg')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO titles (kind, title, match_status) VALUES ('movie', 'Pending', 'pending')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(repair_candidates(&conn, 50).unwrap().len(), 50);
+    }
+
+    #[test]
+    fn year_of_parses_date() {
+        assert_eq!(year_of(&Some("2021-03-25".into())), Some(2021));
+        assert_eq!(year_of(&None), None);
+        assert_eq!(year_of(&Some("".into())), None);
+    }
 }

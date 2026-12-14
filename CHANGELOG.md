@@ -5,6 +5,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.2.2] - 2026-12-14
+
+### Fixed (Phase A data layer, awaiting phone acceptance)
+- Duplicate TMDB matches merge into one title instead of staying pending.
+- Network failures stay pending (not permanent not_found); Fetch posters
+  retries not-found and repairs missing posters.
+- Year written on match; parsed_title stops rescan duplicates; removing a
+  library prunes ghost titles; list filters fixed (unwatched, unmatched,
+  favorite, escaped search); matcher accepts subset titles.
+
 ## [0.2.1] - 2026-12-14
 
 ### Fixed

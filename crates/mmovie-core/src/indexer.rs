@@ -12,21 +12,30 @@ pub struct IndexStats {
     pub missing: usize,
 }
 
-fn upsert_title(conn: &Connection, kind: &str, title: &str, year: Option<u16>) -> Result<i64> {
+fn upsert_title(conn: &Connection, kind: &str, parsed: &str, year: Option<u16>) -> Result<i64> {
+    let y = year.map(|y| y as i64);
     let existing: Option<i64> = conn
         .query_row(
-            "SELECT id FROM titles WHERE kind = ?1 AND lower(title) = lower(?2) \
-             AND year IS ?3 ORDER BY id LIMIT 1",
-            params![kind, title, year.map(|y| y as i64)],
+            "SELECT id FROM titles \
+             WHERE kind = ?1 \
+               AND (parsed_title = ?2 COLLATE NOCASE OR title = ?2 COLLATE NOCASE) \
+               AND (?3 IS NULL OR year IS NULL OR year = ?3) \
+             ORDER BY (year IS ?3) DESC, id LIMIT 1",
+            params![kind, parsed, y],
             |r| r.get(0),
         )
         .optional()?;
     if let Some(id) = existing {
+        conn.execute(
+            "UPDATE titles SET year = ?1 WHERE id = ?2 AND year IS NULL \
+             AND match_status = 'pending'",
+            params![y, id],
+        )?;
         return Ok(id);
     }
     conn.execute(
-        "INSERT INTO titles (kind, title, year) VALUES (?1, ?2, ?3)",
-        params![kind, title, year.map(|y| y as i64)],
+        "INSERT INTO titles (kind, title, parsed_title, year) VALUES (?1, ?2, ?2, ?3)",
+        params![kind, parsed, y],
     )?;
     Ok(conn.last_insert_rowid())
 }
@@ -229,5 +238,85 @@ mod tests {
             })
             .unwrap();
         assert_eq!(missing, 1);
+    }
+    fn raw(location: &str, rel: &str, size: u64) -> RawFile {
+        RawFile {
+            location: location.into(),
+            relative_path: rel.into(),
+            size,
+            modified: size as i64,
+        }
+    }
+
+    fn title_count(conn: &Connection) -> i64 {
+        conn.query_row("SELECT count(*) FROM titles", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn rescan_after_tmdb_rename_no_duplicate() {
+        let mut conn = open_in_memory().unwrap();
+        let lib = add_library(&conn, "/lib", None).unwrap();
+        index_files(
+            &mut conn,
+            lib,
+            &[raw(
+                "/lib/Invincible/S01E01.mkv",
+                "Invincible/S01E01.mkv",
+                1,
+            )],
+        )
+        .unwrap();
+        // Simulate enrich: TMDB name + year.
+        conn.execute(
+            "UPDATE titles SET title = 'INVINCIBLE', year = 2021, match_status = 'matched'",
+            [],
+        )
+        .unwrap();
+        // Changed file (size differs) forces re-link.
+        let stats = index_files(
+            &mut conn,
+            lib,
+            &[raw(
+                "/lib/Invincible/S01E01.mkv",
+                "Invincible/S01E01.mkv",
+                2,
+            )],
+        )
+        .unwrap();
+        assert_eq!(stats.updated, 1);
+        assert_eq!(title_count(&conn), 1);
+    }
+
+    #[test]
+    fn same_title_different_years_stay_separate() {
+        let mut conn = open_in_memory().unwrap();
+        let lib = add_library(&conn, "/lib", None).unwrap();
+        index_files(
+            &mut conn,
+            lib,
+            &[
+                raw("/lib/Dune (2021).mkv", "Dune (2021).mkv", 1),
+                raw("/lib/Dune (1984).mkv", "Dune (1984).mkv", 1),
+            ],
+        )
+        .unwrap();
+        assert_eq!(title_count(&conn), 2);
+    }
+
+    #[test]
+    fn no_year_attaches_to_existing() {
+        let mut conn = open_in_memory().unwrap();
+        let lib = add_library(&conn, "/lib", None).unwrap();
+        index_files(
+            &mut conn,
+            lib,
+            &[
+                raw("/lib/Dune (2021).mkv", "Dune (2021).mkv", 1),
+                raw("/lib/Dune.mkv", "Dune.mkv", 1),
+            ],
+        )
+        .unwrap();
+        assert_eq!(title_count(&conn), 1);
     }
 }

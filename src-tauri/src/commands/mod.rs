@@ -3,7 +3,7 @@ use mmovie_core::db::models::{Library, Title};
 use mmovie_core::db::queries;
 use mmovie_core::images::ImageCache;
 use mmovie_core::indexer::{index_files, IndexStats};
-use mmovie_core::metadata::enrich_pending;
+use mmovie_core::metadata::{enrich_pending, repair_missing_posters, EnrichSummary};
 use mmovie_core::scanner::{FileSource, FsSource};
 use mmovie_core::{settings, tmdb::Tmdb};
 use std::collections::HashMap;
@@ -11,6 +11,12 @@ use tauri::{AppHandle, Emitter, State};
 
 fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct ProgressPayload {
+    pub done: usize,
+    pub total: usize,
 }
 
 #[tauri::command]
@@ -40,7 +46,7 @@ pub async fn scan_library(
             .ok_or("library not found")?
             .location
     };
-    let _ = app.emit("scan-progress", ("listing", 0, 0));
+    let _ = app.emit("scan-progress", ProgressPayload { done: 0, total: 0 });
     let files = FsSource {
         root: location.into(),
     }
@@ -50,9 +56,15 @@ pub async fn scan_library(
         let mut conn = state.lock_db();
         index_files(&mut conn, library_id, &files).map_err(err)?
     };
-    let _ = app.emit("scan-progress", ("indexed", files.len(), files.len()));
+    let _ = app.emit(
+        "scan-progress",
+        ProgressPayload {
+            done: files.len(),
+            total: files.len(),
+        },
+    );
 
-    spawn_enrich(app, &state);
+    spawn_enrich(app, &state, false);
     Ok(stats)
 }
 
@@ -71,71 +83,23 @@ pub fn list_titles(
     watched: Option<bool>,
     min_personal: Option<f64>,
     unmatched: Option<bool>,
+    favorite: Option<bool>,
 ) -> Result<Vec<Title>, String> {
-    let order = match sort.as_deref() {
-        Some("year") => "t.year DESC, t.title",
-        Some("added") => "t.added_at DESC, t.id DESC",
-        Some("rating") => "t.tmdb_rating DESC",
-        Some("personal") => "ud.rating DESC",
-        _ => "t.title COLLATE NOCASE",
+    let params = queries::ListTitlesParams {
+        kind,
+        query,
+        sort,
+        limit,
+        offset,
+        genre,
+        year_from,
+        year_to,
+        watched,
+        min_personal,
+        unmatched,
+        favorite,
     };
-    let conn = state.lock_db();
-    let sql = format!(
-        "SELECT t.id, t.kind, t.title, t.original_title, t.year, t.tmdb_id, t.overview, t.tagline, \
-         t.runtime_min, t.genres, t.cast_json, t.tmdb_rating, t.poster_path, t.backdrop_path, \
-         t.match_status, t.added_at FROM titles t \
-         LEFT JOIN user_data ud ON ud.title_id = t.id \
-         WHERE (?1 IS NULL OR t.kind = ?1) AND (?2 IS NULL OR t.title LIKE '%' || ?2 || '%') \
-         AND (?5 IS NULL OR t.genres LIKE '%' || ?5 || '%') \
-         AND (?6 IS NULL OR t.year >= ?6) AND (?7 IS NULL OR t.year <= ?7) \
-         AND (?8 IS NULL OR EXISTS (SELECT 1 FROM files f JOIN watch_state w ON w.file_id = f.id \
-              WHERE f.title_id = t.id AND w.is_watched = ?8)) \
-         AND (?9 IS NULL OR ud.rating >= ?9) \
-         AND (?10 IS NULL OR ?10 = 0 OR t.match_status != 'matched') \
-         ORDER BY {order} LIMIT ?3 OFFSET ?4"
-    );
-    let mut stmt = conn.prepare(&sql).map_err(err)?;
-    let rows = stmt
-        .query_map(
-            rusqlite::params![
-                kind,
-                query.filter(|q| !q.is_empty()),
-                limit.unwrap_or(200),
-                offset.unwrap_or(0),
-                genre.filter(|g| !g.is_empty()),
-                year_from,
-                year_to,
-                watched.map(|w| w as i64),
-                min_personal,
-                unmatched.map(|u| u as i64)
-            ],
-            |r| {
-                Ok(Title {
-                    id: r.get(0)?,
-                    kind: r.get(1)?,
-                    title: r.get(2)?,
-                    original_title: r.get(3)?,
-                    year: r.get(4)?,
-                    tmdb_id: r.get(5)?,
-                    overview: r.get(6)?,
-                    tagline: r.get(7)?,
-                    runtime_min: r.get(8)?,
-                    genres: r.get(9)?,
-                    cast_json: r.get(10)?,
-                    tmdb_rating: r.get(11)?,
-                    poster_path: r.get(12)?,
-                    backdrop_path: r.get(13)?,
-                    match_status: r.get(14)?,
-                    added_at: r.get(15)?,
-                })
-            },
-        )
-        .map_err(err)?;
-    let mut out = Vec::new();
-    for row in rows {
-        out.push(row.map_err(err)?);
-    }
-    Ok(out)
+    queries::list_titles(&state.lock_db(), &params).map_err(err)
 }
 
 #[tauri::command]
@@ -374,8 +338,14 @@ pub async fn scan_library_entries(
         let mut conn = state.lock_db();
         index_files(&mut conn, library_id, &files).map_err(err)?
     };
-    let _ = app.emit("scan-progress", ("indexed", files.len(), files.len()));
-    spawn_enrich(app, &state);
+    let _ = app.emit(
+        "scan-progress",
+        ProgressPayload {
+            done: files.len(),
+            total: files.len(),
+        },
+    );
+    spawn_enrich(app, &state, false);
     Ok(stats)
 }
 
@@ -397,10 +367,8 @@ pub async fn test_tmdb(state: State<'_, AppState>) -> Result<String, String> {
 
 #[tauri::command]
 pub fn remove_library(state: State<'_, AppState>, library_id: i64) -> Result<(), String> {
-    let conn = state.lock_db();
-    conn.execute("DELETE FROM libraries WHERE id = ?1", [library_id])
-        .map_err(err)?;
-    Ok(())
+    let mut conn = state.lock_db();
+    queries::remove_library(&mut conn, library_id).map_err(err)
 }
 
 #[tauri::command]
@@ -417,7 +385,7 @@ pub fn reorder_collection(
     queries::reorder_collection(&state.lock_db(), id, &title_ids).map_err(err)
 }
 
-fn spawn_enrich(app: AppHandle, state: &AppState) {
+fn spawn_enrich(app: AppHandle, state: &AppState, retry: bool) {
     let (token, lang, proxy) = {
         let conn = state.lock_db();
         (
@@ -433,24 +401,51 @@ fn spawn_enrich(app: AppHandle, state: &AppState) {
         let db = state.db.clone();
         let images_dir = state.images_dir.clone();
         tauri::async_runtime::spawn(async move {
-            if let Ok(tmdb) = Tmdb::new(&token, &lang, proxy.as_deref()) {
-                let images = ImageCache::new(images_dir);
-                let app2 = app.clone();
-                let result = enrich_pending(&db, &tmdb, &images, move |done, total| {
-                    let _ = app2.emit("metadata-progress", (done, total));
-                })
-                .await;
-                if let Err(e) = result {
+            let tmdb = match Tmdb::new(&token, &lang, proxy.as_deref()) {
+                Ok(t) => t,
+                Err(e) => {
                     let _ = app.emit("playback-error", format!("Metadata: {e}"));
+                    let _ = app.emit("metadata-done", EnrichSummary::default());
+                    return;
                 }
-                let _ = app.emit("metadata-done", ());
+            };
+            let images = ImageCache::new(images_dir);
+            let app2 = app.clone();
+            let mut summary = match enrich_pending(&db, &tmdb, &images, move |done, total| {
+                let _ = app2.emit("metadata-progress", ProgressPayload { done, total });
+            })
+            .await
+            {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = app.emit("playback-error", format!("Metadata: {e}"));
+                    let _ = app.emit("metadata-done", EnrichSummary::default());
+                    return;
+                }
+            };
+            if retry {
+                match repair_missing_posters(&db, &tmdb, &images).await {
+                    Ok(repair) => summary.merge(repair),
+                    Err(e) => {
+                        let _ = app.emit("playback-error", format!("Metadata: {e}"));
+                    }
+                }
             }
+            let _ = app.emit("metadata-done", summary);
         });
     }
 }
 
 #[tauri::command]
 pub fn fetch_metadata(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    spawn_enrich(app, &state);
+    {
+        let conn = state.lock_db();
+        conn.execute(
+            "UPDATE titles SET match_status = 'pending' WHERE match_status = 'not_found'",
+            [],
+        )
+        .map_err(err)?;
+    }
+    spawn_enrich(app, &state, true);
     Ok(())
 }

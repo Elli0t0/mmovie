@@ -1,4 +1,4 @@
-use super::models::Library;
+use super::models::{Library, Title};
 use crate::error::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -407,6 +407,141 @@ pub fn reorder_collection(conn: &Connection, id: i64, title_ids: &[i64]) -> Resu
     Ok(())
 }
 
+/// Delete episodes/titles left without any file row (ghosts after a
+/// library removal). Files flagged `missing = 1` still count, so their
+/// titles survive. Returns rows deleted.
+pub fn prune_orphans(conn: &Connection) -> Result<usize> {
+    let mut n = 0;
+    n += conn.execute(
+        "DELETE FROM episodes WHERE id NOT IN \
+         (SELECT episode_id FROM files WHERE episode_id IS NOT NULL)",
+        [],
+    )?;
+    n += conn.execute(
+        "DELETE FROM titles WHERE kind = 'movie' AND id NOT IN \
+         (SELECT title_id FROM files WHERE title_id IS NOT NULL)",
+        [],
+    )?;
+    n += conn.execute(
+        "DELETE FROM titles WHERE kind = 'series' AND id NOT IN \
+         (SELECT series_id FROM episodes)",
+        [],
+    )?;
+    Ok(n)
+}
+
+/// Remove a library, its files (cascade) and any titles/episodes that
+/// no longer have files in another library.
+pub fn remove_library(conn: &mut Connection, id: i64) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM libraries WHERE id = ?1", [id])?;
+    prune_orphans(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn like_escape(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct ListTitlesParams {
+    pub kind: Option<String>,
+    pub query: Option<String>,
+    pub sort: Option<String>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+    pub genre: Option<String>,
+    pub year_from: Option<i64>,
+    pub year_to: Option<i64>,
+    pub watched: Option<bool>,
+    pub min_personal: Option<f64>,
+    pub unmatched: Option<bool>,
+    pub favorite: Option<bool>,
+}
+
+pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<Title>> {
+    let order = match p.sort.as_deref() {
+        Some("year") => "t.year IS NULL, t.year DESC, t.title COLLATE NOCASE, t.id",
+        Some("added") => "t.added_at DESC, t.id DESC",
+        Some("rating") => "t.tmdb_rating IS NULL, t.tmdb_rating DESC, t.id",
+        Some("personal") => "ud.rating IS NULL, ud.rating DESC, t.id",
+        _ => "t.title COLLATE NOCASE, t.id",
+    };
+    let sql = format!(
+        "SELECT t.id, t.kind, t.title, t.original_title, t.year, t.tmdb_id, t.overview, t.tagline, \
+         t.runtime_min, t.genres, t.cast_json, t.tmdb_rating, t.poster_path, t.backdrop_path, \
+         t.match_status, t.added_at FROM titles t \
+         LEFT JOIN user_data ud ON ud.title_id = t.id \
+         WHERE (?1 IS NULL OR t.kind = ?1) \
+         AND (?2 IS NULL OR t.title LIKE '%' || ?2 || '%' ESCAPE '\\' \
+              OR t.original_title LIKE '%' || ?2 || '%' ESCAPE '\\') \
+         AND (?5 IS NULL OR t.genres LIKE '%\"' || ?5 || '\"%' ESCAPE '\\') \
+         AND (?6 IS NULL OR t.year >= ?6) AND (?7 IS NULL OR t.year <= ?7) \
+         AND EXISTS (SELECT 1 FROM title_files tf WHERE tf.title_id = t.id) \
+         AND (?8 IS NULL \
+              OR (?8 = 1 AND NOT EXISTS (SELECT 1 FROM title_files tf \
+                    LEFT JOIN watch_state w ON w.file_id = tf.file_id \
+                    WHERE tf.title_id = t.id AND COALESCE(w.is_watched, 0) = 0)) \
+              OR (?8 = 0 AND EXISTS (SELECT 1 FROM title_files tf \
+                    LEFT JOIN watch_state w ON w.file_id = tf.file_id \
+                    WHERE tf.title_id = t.id AND COALESCE(w.is_watched, 0) = 0))) \
+         AND (?9 IS NULL OR ud.rating >= ?9) \
+         AND (?10 IS NULL OR ?10 = 0 OR t.match_status IN ('pending', 'not_found')) \
+         AND (?11 IS NULL OR COALESCE(ud.favorite, 0) = ?11) \
+         ORDER BY {order} LIMIT ?3 OFFSET ?4"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(
+        params![
+            p.kind,
+            p.query
+                .as_deref()
+                .filter(|q| !q.is_empty())
+                .map(like_escape),
+            p.limit.unwrap_or(200),
+            p.offset.unwrap_or(0),
+            p.genre
+                .as_deref()
+                .filter(|g| !g.is_empty())
+                .map(like_escape),
+            p.year_from,
+            p.year_to,
+            p.watched.map(|w| w as i64),
+            p.min_personal,
+            p.unmatched.map(|u| u as i64),
+            p.favorite.map(|f| f as i64),
+        ],
+        |r| {
+            Ok(Title {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                title: r.get(2)?,
+                original_title: r.get(3)?,
+                year: r.get(4)?,
+                tmdb_id: r.get(5)?,
+                overview: r.get(6)?,
+                tagline: r.get(7)?,
+                runtime_min: r.get(8)?,
+                genres: r.get(9)?,
+                cast_json: r.get(10)?,
+                tmdb_rating: r.get(11)?,
+                poster_path: r.get(12)?,
+                backdrop_path: r.get(13)?,
+                match_status: r.get(14)?,
+                added_at: r.get(15)?,
+            })
+        },
+    )?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod continue_tests {
     use super::*;
@@ -474,5 +609,275 @@ mod continue_tests {
         let conn = setup();
         add_ep(&conn, 1, 1, true, 0.0, 100);
         assert!(continue_watching(&conn).unwrap().is_empty());
+    }
+    // ---- Phase A: prune / remove_library / list_titles ----
+
+    fn add_movie(conn: &Connection, lib: i64, title: &str, status: &str) -> i64 {
+        conn.execute(
+            "INSERT INTO titles (kind, title, parsed_title, match_status) \
+             VALUES ('movie', ?1, ?1, ?2)",
+            params![title, status],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO files (library_id, location, rel_path, size, modified, title_id) \
+             VALUES (?1, ?2, ?2, 1, 1, ?3)",
+            params![lib, format!("/lib/{title}-{id}.mkv"), id],
+        )
+        .unwrap();
+        id
+    }
+
+    #[test]
+    fn remove_library_prunes_ghosts_keeps_survivors() {
+        let mut conn = open_in_memory().unwrap();
+        let lib1 = add_library(&conn, "/lib1", None).unwrap();
+        let lib2 = add_library(&conn, "/lib2", None).unwrap();
+        let gone = add_movie(&conn, lib1, "Gone", "matched");
+        let kept = add_movie(&conn, lib2, "Kept", "matched");
+        // Series only in lib1.
+        conn.execute(
+            "INSERT INTO titles (kind, title, parsed_title) VALUES ('series', 'Show', 'Show')",
+            [],
+        )
+        .unwrap();
+        let show = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO episodes (series_id, season, episode) VALUES (?1, 1, 1)",
+            [show],
+        )
+        .unwrap();
+        let eid = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO files (library_id, location, rel_path, size, modified, episode_id) \
+             VALUES (?1, '/lib1/s.mkv', 's.mkv', 1, 1, ?2)",
+            params![lib1, eid],
+        )
+        .unwrap();
+        set_user_data(&conn, kept, Some(8.0), Some("note"), true).unwrap();
+        set_user_data(&conn, gone, Some(5.0), None, false).unwrap();
+
+        remove_library(&mut conn, lib1).unwrap();
+
+        let titles: Vec<String> = {
+            let mut st = conn
+                .prepare("SELECT title FROM titles ORDER BY id")
+                .unwrap();
+            st.query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<std::result::Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(titles, vec!["Kept".to_string()]);
+        let eps: i64 = conn
+            .query_row("SELECT count(*) FROM episodes", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(eps, 0);
+        let (rating, favorite): (Option<f64>, i64) = conn
+            .query_row(
+                "SELECT rating, favorite FROM user_data WHERE title_id = ?1",
+                [kept],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((rating, favorite), (Some(8.0), 1));
+    }
+
+    #[test]
+    fn prune_keeps_missing_file_titles() {
+        let conn = open_in_memory().unwrap();
+        let lib = add_library(&conn, "/lib", None).unwrap();
+        let id = add_movie(&conn, lib, "Missing", "matched");
+        conn.execute("UPDATE files SET missing = 1 WHERE title_id = ?1", [id])
+            .unwrap();
+        assert_eq!(prune_orphans(&conn).unwrap(), 0);
+    }
+
+    fn list_setup() -> (Connection, i64) {
+        let conn = open_in_memory().unwrap();
+        let lib = add_library(&conn, "/lib", None).unwrap();
+        (conn, lib)
+    }
+
+    fn names(titles: &[Title]) -> Vec<&str> {
+        titles.iter().map(|t| t.title.as_str()).collect()
+    }
+
+    #[test]
+    fn list_titles_hides_ghosts_and_missing() {
+        let (conn, lib) = list_setup();
+        add_movie(&conn, lib, "Visible", "matched");
+        conn.execute(
+            "INSERT INTO titles (kind, title, parsed_title) VALUES ('movie', 'Ghost', 'Ghost')",
+            [],
+        )
+        .unwrap();
+        let missing = add_movie(&conn, lib, "MissingOnly", "matched");
+        conn.execute(
+            "UPDATE files SET missing = 1 WHERE title_id = ?1",
+            [missing],
+        )
+        .unwrap();
+        let out = list_titles(&conn, &ListTitlesParams::default()).unwrap();
+        assert_eq!(names(&out), vec!["Visible"]);
+    }
+
+    #[test]
+    fn list_titles_watched_filters() {
+        let (conn, lib) = list_setup();
+        let never = add_movie(&conn, lib, "NeverPlayed", "matched");
+        let done = add_movie(&conn, lib, "Done", "matched");
+        let _ = never;
+        let fid: i64 = conn
+            .query_row("SELECT id FROM files WHERE title_id = ?1", [done], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        set_file_watched(&conn, fid, true).unwrap();
+
+        let unwatched = list_titles(
+            &conn,
+            &ListTitlesParams {
+                watched: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&unwatched), vec!["NeverPlayed"]);
+        let watched = list_titles(
+            &conn,
+            &ListTitlesParams {
+                watched: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&watched), vec!["Done"]);
+    }
+
+    #[test]
+    fn list_titles_unmatched_excludes_manual() {
+        let (conn, lib) = list_setup();
+        add_movie(&conn, lib, "PendingOne", "pending");
+        add_movie(&conn, lib, "NotFoundOne", "not_found");
+        add_movie(&conn, lib, "ManualOne", "manual");
+        add_movie(&conn, lib, "MatchedOne", "matched");
+        let out = list_titles(
+            &conn,
+            &ListTitlesParams {
+                unmatched: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&out), vec!["NotFoundOne", "PendingOne"]);
+    }
+
+    #[test]
+    fn list_titles_search_escaped_and_original_title() {
+        let (conn, lib) = list_setup();
+        add_movie(&conn, lib, "50% Off", "matched");
+        add_movie(&conn, lib, "500 Days", "matched");
+        let orig = add_movie(&conn, lib, "English Name", "matched");
+        conn.execute(
+            "UPDATE titles SET original_title = 'Original Name' WHERE id = ?1",
+            [orig],
+        )
+        .unwrap();
+        let pct = list_titles(
+            &conn,
+            &ListTitlesParams {
+                query: Some("50%".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&pct), vec!["50% Off"]);
+        let by_orig = list_titles(
+            &conn,
+            &ListTitlesParams {
+                query: Some("Original".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&by_orig), vec!["English Name"]);
+    }
+
+    #[test]
+    fn list_titles_genre_favorite_year_personal() {
+        let (conn, lib) = list_setup();
+        let a = add_movie(&conn, lib, "Alpha", "matched");
+        let b = add_movie(&conn, lib, "Beta", "matched");
+        conn.execute(
+            "UPDATE titles SET genres = '[\"Action\",\"Drama\"]', year = 2020 WHERE id = ?1",
+            [a],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE titles SET genres = '[\"Action-Adventure\"]', year = 1999 WHERE id = ?1",
+            [b],
+        )
+        .unwrap();
+        set_user_data(&conn, a, Some(9.0), None, true).unwrap();
+        set_user_data(&conn, b, Some(4.0), None, false).unwrap();
+
+        let genre = list_titles(
+            &conn,
+            &ListTitlesParams {
+                genre: Some("Action".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&genre), vec!["Alpha"]);
+        let fav = list_titles(
+            &conn,
+            &ListTitlesParams {
+                favorite: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&fav), vec!["Alpha"]);
+        let years = list_titles(
+            &conn,
+            &ListTitlesParams {
+                year_from: Some(2010),
+                year_to: Some(2025),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&years), vec!["Alpha"]);
+        let personal = list_titles(
+            &conn,
+            &ListTitlesParams {
+                min_personal: Some(8.0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&personal), vec!["Alpha"]);
+    }
+
+    #[test]
+    fn list_titles_rating_sort_nulls_last() {
+        let (conn, lib) = list_setup();
+        let a = add_movie(&conn, lib, "NoRating", "matched");
+        let b = add_movie(&conn, lib, "Rated", "matched");
+        let _ = a;
+        conn.execute("UPDATE titles SET tmdb_rating = 7.5 WHERE id = ?1", [b])
+            .unwrap();
+        let out = list_titles(
+            &conn,
+            &ListTitlesParams {
+                sort: Some("rating".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&out), vec!["Rated", "NoRating"]);
     }
 }
