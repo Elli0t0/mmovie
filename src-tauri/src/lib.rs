@@ -38,6 +38,7 @@ pub fn run() {
             commands::scan_library,
             commands::scan_library_entries,
             commands::list_titles,
+            commands::list_genres,
             commands::get_settings,
             commands::set_settings,
             commands::get_details,

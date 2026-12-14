@@ -21,6 +21,11 @@ function useDebounced<T>(value: T, ms = 250) {
 const inputClass =
   "min-h-11 w-full rounded-panel bg-surface-2 px-3 text-sm outline-none";
 const labelClass = "mb-1 block text-xs font-medium uppercase tracking-wide text-muted";
+const pillClass = (active: boolean) =>
+  `min-h-9 shrink-0 rounded-full py-1 pl-4 pr-2 text-sm outline-none ${
+    active ? "bg-accent text-white" : "bg-surface text-muted"
+  }`;
+const DECADES = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
 
 export default function Library() {
   const [sp, setSp] = useSearchParams();
@@ -46,6 +51,8 @@ export default function Library() {
   const yearTo = sp.get("to") ?? "";
   const watched = sp.get("watched") ?? ""; // "" | yes | no
   const minRating = sp.get("min") ?? ""; // stars 1-5
+  const runtimeMin = sp.get("rtmin") ?? "";
+  const runtimeMax = sp.get("rtmax") ?? "";
   const unmatched = sp.get("unmatched") === "1";
   const favorite = sp.get("fav") === "1";
 
@@ -68,20 +75,34 @@ export default function Library() {
   }, []);
 
   const [sheet, setSheet] = useState(false);
-  const activeFilters = [
-    genre,
-    yearFrom,
-    yearTo,
-    watched,
-    minRating,
-    unmatched && "1",
-    favorite && "1",
-  ].filter(Boolean).length;
+  const activeFilters = [watched, minRating, unmatched && "1", favorite && "1"].filter(
+    Boolean,
+  ).length;
+  const anyFilter = Boolean(
+    kind || genre || yearFrom || yearTo || runtimeMin || runtimeMax || activeFilters,
+  );
+
+  const { data: genres = [] } = useQuery({
+    queryKey: ["genres"],
+    queryFn: () => api.listGenres(),
+  });
+  const decade =
+    yearFrom && Number(yearTo) === Number(yearFrom) + 9 && DECADES.includes(Number(yearFrom))
+      ? yearFrom
+      : "";
+  const runtime =
+    runtimeMax === "89"
+      ? "lt90"
+      : runtimeMin === "90" && runtimeMax === "119"
+        ? "90-119"
+        : runtimeMin === "120" && !runtimeMax
+          ? "120plus"
+          : "";
 
   const { data: items = [], isLoading } = useQuery({
     queryKey: [
       "titles",
-      { kind, q, sort, genre, yearFrom, yearTo, watched, minRating, unmatched, favorite },
+      { kind, q, sort, genre, yearFrom, yearTo, runtimeMin, runtimeMax, watched, minRating, unmatched, favorite },
     ],
     placeholderData: keepPreviousData,
     queryFn: () =>
@@ -92,6 +113,8 @@ export default function Library() {
         genre: genre || undefined,
         yearFrom: yearFrom ? Number(yearFrom) : undefined,
         yearTo: yearTo ? Number(yearTo) : undefined,
+        runtimeMin: runtimeMin ? Number(runtimeMin) : undefined,
+        runtimeMax: runtimeMax ? Number(runtimeMax) : undefined,
         watched: watched ? watched === "yes" : undefined,
         minPersonal: minRating ? Number(minRating) * 2 : undefined,
         unmatched: unmatched || undefined,
@@ -126,7 +149,7 @@ export default function Library() {
   }, [cols]);
 
   // Scroll to top when filters/search change (not on first mount: restore).
-  const filterKey = [kind, q, sort, genre, yearFrom, yearTo, watched, minRating, unmatched, favorite].join("|");
+  const filterKey = [kind, q, sort, genre, yearFrom, yearTo, runtimeMin, runtimeMax, watched, minRating, unmatched, favorite].join("|");
   const firstFilter = useRef(true);
   useEffect(() => {
     if (firstFilter.current) {
@@ -138,7 +161,7 @@ export default function Library() {
   }, [filterKey]);
 
   const resetFilters = () =>
-    patch({ sort: "", genre: "", from: "", to: "", watched: "", min: "", unmatched: "", fav: "" });
+    patch({ watched: "", min: "", unmatched: "", fav: "" });
 
   return (
     <div className="ambient-cool flex h-full flex-col">
@@ -147,24 +170,83 @@ export default function Library() {
           <h1 className="page-title">Library</h1>
           <span className="text-xs text-muted">{items.length}</span>
         </div>
-        <div className="flex gap-2 overflow-x-auto">
-          {(
-            [
-              ["", "All"],
-              ["movie", "Movies"],
-              ["series", "Series"],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k || "all"}
-              onClick={() => patch({ kind: k })}
-              className={`min-h-9 shrink-0 rounded-full px-4 text-sm ${
-                kind === k ? "bg-accent text-white" : "bg-surface text-muted"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          <select
+            aria-label="Kind"
+            value={kind}
+            onChange={(e) => patch({ kind: e.target.value })}
+            className={pillClass(Boolean(kind))}
+          >
+            <option value="">All titles</option>
+            <option value="movie">Movies</option>
+            <option value="series">Series</option>
+          </select>
+          <select
+            aria-label="Genre"
+            value={genre}
+            onChange={(e) => patch({ genre: e.target.value })}
+            className={pillClass(Boolean(genre))}
+          >
+            <option value="">All genres</option>
+            {genre && !genres.includes(genre) && <option value={genre}>{genre}</option>}
+            {genres.map((g) => (
+              <option key={g} value={g}>
+                {g}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Decade"
+            value={decade}
+            onChange={(e) =>
+              patch(
+                e.target.value
+                  ? { from: e.target.value, to: String(Number(e.target.value) + 9) }
+                  : { from: "", to: "" },
+              )
+            }
+            className={pillClass(Boolean(decade))}
+          >
+            <option value="">All decades</option>
+            {DECADES.map((d) => (
+              <option key={d} value={d}>
+                {d}s
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Runtime"
+            value={runtime}
+            onChange={(e) =>
+              patch(
+                e.target.value === "lt90"
+                  ? { rtmin: "", rtmax: "89" }
+                  : e.target.value === "90-119"
+                    ? { rtmin: "90", rtmax: "119" }
+                    : e.target.value === "120plus"
+                      ? { rtmin: "120", rtmax: "" }
+                      : { rtmin: "", rtmax: "" },
+              )
+            }
+            className={pillClass(Boolean(runtime))}
+          >
+            <option value="">Any runtime</option>
+            <option value="lt90">Under 90 min</option>
+            <option value="90-119">90–119 min</option>
+            <option value="120plus">120+ min</option>
+          </select>
+          <select
+            aria-label="Sort by"
+            value={sort}
+            onChange={(e) => patch({ sort: e.target.value === "title" ? "" : e.target.value })}
+            className={pillClass(sort !== "title")}
+          >
+            <option value="title">Sort: A–Z</option>
+            <option value="year">Sort: Year</option>
+            <option value="added">Sort: Recently added</option>
+            <option value="rating">Sort: TMDB rating</option>
+            <option value="personal">Sort: My rating</option>
+          </select>
         </div>
         <div className="flex gap-2">
           <input
@@ -200,7 +282,7 @@ export default function Library() {
         {isLoading && <p className="mt-16 text-center text-sm text-muted">Loading…</p>}
         {!isLoading && items.length === 0 && (
           <p className="mt-16 text-center text-sm text-muted">
-            {activeFilters || q
+            {anyFilter || q
               ? "No titles match."
               : "Nothing here yet — add a folder in Settings."}
           </p>
@@ -229,63 +311,6 @@ export default function Library() {
 
       <Sheet open={sheet} onClose={() => setSheet(false)} title="Filters">
         <div className="space-y-4">
-          <div>
-            <label htmlFor="lib-sort" className={labelClass}>
-              Sort by:
-            </label>
-            <select
-              id="lib-sort"
-              value={sort}
-              onChange={(e) => patch({ sort: e.target.value === "title" ? "" : e.target.value })}
-              className={inputClass}
-            >
-              <option value="title">Title</option>
-              <option value="year">Year</option>
-              <option value="added">Recently added</option>
-              <option value="rating">TMDB rating</option>
-              <option value="personal">My rating</option>
-            </select>
-          </div>
-          <div>
-            <label htmlFor="lib-genre" className={labelClass}>
-              Genre
-            </label>
-            <input
-              id="lib-genre"
-              value={genre}
-              onChange={(e) => patch({ genre: e.target.value })}
-              placeholder="e.g. Drama"
-              className={inputClass}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="lib-from" className={labelClass}>
-                Year from
-              </label>
-              <input
-                id="lib-from"
-                value={yearFrom}
-                onChange={(e) => patch({ from: e.target.value })}
-                inputMode="numeric"
-                placeholder="1990"
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label htmlFor="lib-to" className={labelClass}>
-                Year to
-              </label>
-              <input
-                id="lib-to"
-                value={yearTo}
-                onChange={(e) => patch({ to: e.target.value })}
-                inputMode="numeric"
-                placeholder="2026"
-                className={inputClass}
-              />
-            </div>
-          </div>
           <div>
             <span className={labelClass}>Watched</span>
             <div className="grid grid-cols-3 gap-1 rounded-panel bg-surface-2 p-1">
