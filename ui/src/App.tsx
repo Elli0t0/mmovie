@@ -1,49 +1,98 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { HashRouter, NavLink, Route, Routes } from "react-router-dom";
 import { listen } from "@tauri-apps/api/event";
 import { useQueryClient } from "@tanstack/react-query";
+import ToastHost from "./components/ToastHost";
+import { toast } from "./components/toast";
+import { useJobs } from "./components/jobs";
+import { FolderIcon, GridIcon, HomeIcon, SlidersIcon } from "./components/icons";
 const Home = lazy(() => import("./pages/Home"));
 const Library = lazy(() => import("./pages/Library"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Details = lazy(() => import("./pages/Details"));
 const Collections = lazy(() => import("./pages/Collections"));
 
+const tabs = [
+  { to: "/", label: "Home", Icon: HomeIcon },
+  { to: "/library", label: "Library", Icon: GridIcon },
+  { to: "/collections", label: "Collections", Icon: FolderIcon },
+  { to: "/settings", label: "Settings", Icon: SlidersIcon },
+];
 const linkClass = ({ isActive }: { isActive: boolean }) =>
-  `block rounded-panel px-3 py-2 text-sm ${isActive ? "bg-surface-2 text-text" : "text-muted"}`;
+  `flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-panel px-2 py-2 text-xs sm:min-h-11 sm:flex-none sm:flex-row sm:justify-start sm:gap-3 sm:px-3 sm:text-sm ${
+    isActive ? "bg-surface-2 text-text" : "text-muted"}`;
+
+type Progress = { done: number; total: number };
+type EnrichSummary = { matched: number; not_found: number; failed: number; images_failed: number };
 
 export default function App() {
   const qc = useQueryClient();
-  const [toast, setToast] = useState("");
+  const job = useJobs((s) => s.job);
   useEffect(() => {
+    const setJob = useJobs.getState().set;
     const uns = [
-      listen("playback-ended", () => qc.invalidateQueries()),
-      listen("metadata-done", () => qc.invalidateQueries()),
-      listen<string>("playback-error", (e) => {
-        setToast(`Playback failed: ${e.payload}`);
-        setTimeout(() => setToast(""), 6000);
+      listen("playback-ended", () => {
+        qc.invalidateQueries({ queryKey: ["continue"] });
+        qc.invalidateQueries({ queryKey: ["details"] });
+        qc.invalidateQueries({ queryKey: ["titles"] });
       }),
+      listen<EnrichSummary>("metadata-done", (e) => {
+        setJob(null);
+        qc.invalidateQueries({ queryKey: ["titles"] });
+        qc.invalidateQueries({ queryKey: ["details"] });
+        qc.invalidateQueries({ queryKey: ["continue"] });
+        qc.invalidateQueries({ queryKey: ["stats"] });
+        const s = e.payload;
+        // All-zero summary also fires after an error (already toasted via
+        // playback-error); don't add a misleading "Matched 0".
+        if (!s || (s.matched === 0 && s.not_found === 0 && s.failed === 0 && s.images_failed === 0)) return;
+        if (s.failed > 0) {
+          toast.error(`TMDB unreachable — ${s.failed} failed, will retry on Fetch posters`);
+        } else {
+          const parts = [`Matched ${s.matched}`];
+          if (s.not_found > 0) parts.push(`${s.not_found} not found`);
+          if (s.images_failed > 0) parts.push(`${s.images_failed} posters failed`);
+          toast.success(parts.join(" · "));
+        }
+      }),
+      listen<string>("playback-error", (e) => toast.error(e.payload)),
       listen("playback-progress", () =>
         qc.invalidateQueries({ queryKey: ["continue"] }),
       ),
+      listen<Progress>("scan-progress", (e) => {
+        const { done, total } = e.payload;
+        // done === total (incl. empty scan) means scanning finished.
+        setJob(total > 0 && done >= total ? null : { label: "Scanning", done, total });
+      }),
+      listen<Progress>("metadata-progress", (e) => {
+        const { done, total } = e.payload;
+        setJob({ label: "Matching", done, total });
+      }),
     ];
     return () => {
       uns.forEach((un) => un.then((f) => f()));
     };
   }, [qc]);
+  const pct = job && job.total > 0 ? Math.min(100, (job.done / job.total) * 100) : null;
   return (
     <HashRouter>
       <div className="app-shell flex h-screen bg-bg text-text">
         <nav className="app-nav w-48 shrink-0 space-y-1 border-r border-border p-4">
           <div className="mb-6 px-3 text-lg font-semibold">mmovie</div>
-          <NavLink to="/" className={linkClass}>Home</NavLink>
-          <NavLink to="/library" className={linkClass}>Library</NavLink>
-          <NavLink to="/collections" className={linkClass}>Collections</NavLink>
-          <NavLink to="/settings" className={linkClass}>Settings</NavLink>
+          {tabs.map(({ to, label, Icon }) => (
+            <NavLink key={to} to={to} end={to === "/"} className={linkClass}>
+              <Icon className="size-5" />
+              {label}
+            </NavLink>
+          ))}
         </nav>
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          {toast && (
-            <div className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-panel bg-danger px-4 py-2 text-sm text-white">
-              {toast}
+        <main className="relative min-w-0 flex-1 overflow-y-auto">
+          {job && (
+            <div className="sticky top-0 z-30 h-0.5 bg-surface-2" role="progressbar"
+              aria-label={job.label} aria-valuemin={0} aria-valuemax={job.total || undefined}
+              aria-valuenow={job.total > 0 ? job.done : undefined}>
+              <div className={`h-full bg-accent transition-[width] ${pct == null ? "w-1/6 animate-pulse" : ""}`}
+                style={pct == null ? undefined : { width: `${pct}%` }} />
             </div>
           )}
           <Suspense fallback={<p className="p-6 text-muted">Loading…</p>}>
@@ -56,6 +105,7 @@ export default function App() {
           </Routes>
           </Suspense>
         </main>
+        <ToastHost />
       </div>
     </HashRouter>
   );
