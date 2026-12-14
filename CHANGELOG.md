@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.2.4] - 2026-12-14
+
+### Changed (Phase C Library, awaiting phone acceptance)
+- Filters in bottom sheet; chips + search header; grid gets most of screen.
+- URL filter state + scroll restore; measured virtual rows (no blank gap).
+- Poster cards: hairline border, year/runtime, gold rating, unmatched badge.
+
 ## [0.2.3] - 2026-12-14
 
 ### Added (Phase B design system, awaiting phone acceptance)
