@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.2.10] - 2026-12-15
+
+### Changed (G3 Details v2, awaiting phone acceptance)
+- Full-bleed hero, spaced title, score ring, + List, cast row.
+
 ## [0.2.9] - 2026-12-15
 
 ### Added (G2 Library v2, awaiting phone acceptance)
