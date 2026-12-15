@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import AmbientLayer from "../components/AmbientLayer";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import SectionHeader from "../components/SectionHeader";
@@ -44,7 +45,7 @@ export default function Recap() {
     c === 0 ? "bg-surface-2" : c === 1 ? "bg-gold/40" : c === 2 ? "bg-gold/70" : "bg-gold";
 
   return (
-    <div className="ambient-cool min-h-full pb-6 pt-4">
+    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="relative pb-6 pt-4">
       <div className="mb-4 flex items-baseline justify-between px-4">
         <h1 className="page-title">Recap</h1>
         <Link to="/diary" className="text-sm text-accent">Diary</Link>
@@ -129,6 +130,7 @@ export default function Recap() {
           </section>
         </>
       )}
+    </div>
     </div>
   );
 }

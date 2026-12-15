@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { api } from "../api";
 import PosterCard from "../components/PosterCard";
 import Sheet from "../components/Sheet";
+import AmbientLayer from "../components/AmbientLayer";
 
-const GAP = 12;
-const columnsFor = (w: number) => (w < 640 ? 3 : w < 1024 ? 4 : w < 1440 ? 6 : 8);
+const GAP = 16;
+const META_H = 52;
+const MIN_CARD = 150;
 
 function useDebounced<T>(value: T, ms = 250) {
   const [v, setV] = useState(value);
@@ -123,30 +125,38 @@ export default function Library() {
       }),
   });
 
-  // --- virtual grid ---
+  // --- virtual grid: fixed-height rows, container-based columns (P4) ---
   const parentRef = useRef<HTMLDivElement>(null);
-  const [cols, setCols] = useState(() => columnsFor(window.innerWidth));
-  useEffect(() => {
-    const on = () => setCols(columnsFor(window.innerWidth));
-    window.addEventListener("resize", on);
-    return () => window.removeEventListener("resize", on);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = parentRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width)));
+    ro.observe(el);
+    setWidth(el.clientWidth - 32); // px-4 padding
+    return () => ro.disconnect();
   }, []);
+  const cols = Math.max(2, Math.floor((width + GAP) / (MIN_CARD + GAP)));
+  const cardW = width > 0 ? (width - GAP * (cols - 1)) / cols : MIN_CARD;
+  const rowH = Math.round(cardW * 1.5) + META_H + GAP;
   const rows = Math.ceil(items.length / cols);
-  const estimate = useCallback(() => {
-    const w = (window.innerWidth - 32 - GAP * (cols - 1)) / cols; // 32 = page padding
-    return Math.round(w * 1.5 + 56 + GAP); // 2:3 poster + 2-line title + meta
-  }, [cols]);
+  // Scroll position in a ref; storage written once on unmount (P3).
+  const scrollTop = useRef(Number(sessionStorage.getItem("lib-scroll") ?? 0));
+  useEffect(
+    () => () => sessionStorage.setItem("lib-scroll", String(scrollTop.current)),
+    [],
+  );
   const virt = useVirtualizer({
     count: rows,
     getScrollElement: () => parentRef.current,
-    estimateSize: estimate,
-    overscan: 4,
-    initialOffset: Number(sessionStorage.getItem("lib-scroll") ?? 0),
+    estimateSize: () => rowH,
+    overscan: 3,
+    initialOffset: scrollTop.current,
   });
   useEffect(() => {
     virt.measure();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cols]);
+  }, [rowH]);
 
   // Scroll to top when filters/search change (not on first mount: restore).
   const filterKey = [kind, q, sort, genre, yearFrom, yearTo, runtimeMin, runtimeMax, watched, minRating, unmatched, favorite].join("|");
@@ -157,14 +167,14 @@ export default function Library() {
       return;
     }
     parentRef.current?.scrollTo(0, 0);
-    sessionStorage.setItem("lib-scroll", "0");
+    scrollTop.current = 0;
   }, [filterKey]);
 
   const resetFilters = () =>
     patch({ watched: "", min: "", unmatched: "", fav: "" });
 
   return (
-    <div className="ambient-cool flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       <header className="shrink-0 space-y-3 px-4 pb-3 pt-4">
         <div className="flex items-baseline gap-2">
           <h1 className="page-title">Library</h1>
@@ -274,11 +284,12 @@ export default function Library() {
 
       <div
         ref={parentRef}
-        className="min-h-0 flex-1 overflow-y-auto px-4"
-        onScroll={(e) =>
-          sessionStorage.setItem("lib-scroll", String(e.currentTarget.scrollTop))
-        }
+        className="relative min-h-0 flex-1 overflow-y-auto px-4"
+        onScroll={(e) => {
+          scrollTop.current = e.currentTarget.scrollTop;
+        }}
       >
+        <AmbientLayer kind="cool" />
         {isLoading && <p className="mt-16 text-center text-sm text-muted">Loading…</p>}
         {!isLoading && items.length === 0 && (
           <p className="mt-16 text-center text-sm text-muted">
@@ -287,14 +298,15 @@ export default function Library() {
               : "Nothing here yet — add a folder in Settings."}
           </p>
         )}
-        <div style={{ height: virt.getTotalSize(), position: "relative" }}>
+        <div style={{ height: virt.getTotalSize(), position: "relative" }} className="relative">
           {virt.getVirtualItems().map((row) => (
             <div
               key={row.key}
               data-index={row.index}
-              ref={virt.measureElement}
-              className="absolute left-0 top-0 grid w-full gap-3 pb-3"
+              className="absolute left-0 top-0 grid w-full"
               style={{
+                height: rowH,
+                columnGap: GAP,
                 transform: `translateY(${row.start}px)`,
                 gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
               }}
@@ -370,8 +382,8 @@ export default function Library() {
                 className={`relative h-6 w-11 shrink-0 rounded-full ${on ? "bg-accent" : "bg-surface"}`}
               >
                 <span
-                  className={`absolute top-0.5 size-5 rounded-full bg-white transition-all ${
-                    on ? "left-[22px]" : "left-0.5"
+                  className={`absolute top-0.5 size-5 rounded-full bg-white transition-transform duration-150 ${
+                    on ? "translate-x-[22px]" : "translate-x-0.5"
                   }`}
                 />
               </span>

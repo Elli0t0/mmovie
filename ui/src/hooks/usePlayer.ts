@@ -20,6 +20,7 @@ export function usePlayer() {
         api.setFileWatched(fileId, true).then(() => {
           qc.invalidateQueries({ queryKey: ["details"] });
           qc.invalidateQueries({ queryKey: ["titles"] });
+          qc.invalidateQueries({ queryKey: ["home"] });
           qc.invalidateQueries({ queryKey: ["continue"] });
         }),
       );

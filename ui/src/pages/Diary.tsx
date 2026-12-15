@@ -1,18 +1,18 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { api, imageUrl, type WatchLogEntry } from "../api";
+import { api, type WatchLogEntry } from "../api";
+import { imageSrc } from "../api/images";
+import AmbientLayer from "../components/AmbientLayer";
 import SectionHeader from "../components/SectionHeader";
 
 function Row({ e }: { e: WatchLogEntry }) {
-  const [src, setSrc] = useState<string | null>(null);
-  useEffect(() => { imageUrl(e.poster_path).then(setSrc); }, [e.poster_path]);
+  const src = imageSrc(e.poster_path);
   const date = new Date(e.watched_at * 1000);
   const stars = e.rating != null ? Math.round(e.rating / 2) : 0;
   return (
     <Link to={`/title/${e.title_id}`} className="flex items-center gap-3 border-b border-border py-2">
       <div className="relative h-[72px] w-12 shrink-0 overflow-hidden rounded-[6px] bg-surface">
-        {src && <img src={src} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
+        {src && <img src={src} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />}
       </div>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{e.title}</div>
@@ -37,7 +37,7 @@ export default function Diary() {
     months.set(k, [...(months.get(k) ?? []), e]);
   }
   return (
-    <div className="ambient-cool min-h-full pb-6 pt-4">
+    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="relative pb-6 pt-4">
       <div className="mb-4 flex items-baseline justify-between px-4">
         <h1 className="page-title">Diary</h1>
         <Link to="/recap" className="text-sm text-accent">Recap</Link>
@@ -51,6 +51,7 @@ export default function Diary() {
           <div className="px-4">{entries.map((e) => <Row key={e.id} e={e} />)}</div>
         </section>
       ))}
+    </div>
     </div>
   );
 }

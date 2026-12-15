@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, imageUrl, type TmdbHit } from "../api";
+import { api, type TmdbHit } from "../api";
+import { imageSrc } from "../api/images";
+import AmbientLayer from "../components/AmbientLayer";
 import { CheckIcon, ChevronLeftIcon, HeartIcon, PlayIcon } from "../components/icons";
 import RatingStars from "../components/RatingStars";
 import ScoreRing from "../components/ScoreRing";
@@ -79,17 +81,15 @@ function ambientPalette(hex: string | null): Palette {
 type CastMember = { name: string; character: string | null; profile?: string | null };
 
 function CastAvatar({ member, palette }: { member: CastMember; palette: Palette }) {
-  const [src, setSrc] = useState<string | null>(null);
+  const src = imageSrc(member.profile);
   const [broken, setBroken] = useState(false);
-  useEffect(() => {
-    imageUrl(member.profile ?? null).then(setSrc);
-  }, [member.profile]);
   if (src && !broken)
     return (
       <img
         src={src}
         alt={member.name}
         loading="lazy"
+        decoding="async"
         onError={() => setBroken(true)}
         className="mx-auto size-14 rounded-full object-cover"
       />
@@ -118,8 +118,6 @@ export default function Details() {
     queryKey: ["collections"],
     queryFn: api.listCollections,
   });
-  const [backdrop, setBackdrop] = useState<string | null>(null);
-  const [poster, setPoster] = useState<string | null>(null);
   const [notes, setNotes] = useState<string | null>(null);
   const [fixQuery, setFixQuery] = useState("");
   const [hits, setHits] = useState<TmdbHit[]>([]);
@@ -128,14 +126,13 @@ export default function Details() {
   const [fixOpen, setFixOpen] = useState<boolean | null>(null);
   const [listOpen, setListOpen] = useState(false);
 
-  useEffect(() => {
-    imageUrl(data?.title.backdrop_path ?? null).then(setBackdrop);
-    imageUrl(data?.title.poster_path ?? null).then(setPoster);
-  }, [data?.title.backdrop_path, data?.title.poster_path]);
+  const backdrop = imageSrc(data?.title.backdrop_path);
+  const poster = imageSrc(data?.title.poster_path);
 
   const invalidateDetails = () => {
     qc.invalidateQueries({ queryKey: ["details", titleId] });
     qc.invalidateQueries({ queryKey: ["titles"] });
+    qc.invalidateQueries({ queryKey: ["home"] });
     qc.invalidateQueries({ queryKey: ["continue"] });
   };
   const saveUser = useMutation({
@@ -186,11 +183,13 @@ export default function Details() {
     color: pal.accentText,
   };
   return (
-    <div className="min-h-full" style={{ backgroundImage: pal.page }}>
+    <div className="relative min-h-full">
+      <AmbientLayer backgroundImage={pal.page} />
+      <div className="relative">
       {backButton}
       {backdrop && (
         <div className="relative h-[52dvh] min-h-[320px] overflow-hidden bg-surface sm:h-[60dvh]">
-          <img src={backdrop} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <img src={backdrop} alt="" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
           <div className="absolute inset-0" style={{ backgroundImage: pal.heroFade }} />
           {t.tmdb_rating != null && (
             <div className="absolute right-4 top-[calc(env(safe-area-inset-top)+0.5rem)] rounded-full bg-black/50 p-1">
@@ -205,7 +204,7 @@ export default function Details() {
             className={`relative h-[168px] w-28 shrink-0 self-start overflow-hidden rounded-card bg-surface sm:h-[240px] sm:w-40 ${backdrop ? "-mt-24" : ""}`}
             style={{ boxShadow: `0 18px 44px -10px ${pal.glow}` }}
           >
-            <img src={poster} alt={t.title} className="absolute inset-0 h-full w-full object-cover" />
+            <img src={poster} alt={t.title} decoding="async" className="absolute inset-0 h-full w-full object-cover" />
           </div>
         )}
         <div className="min-w-0 flex-1 pt-4">
@@ -313,7 +312,7 @@ export default function Details() {
         </div>
 
         {t.overview && (
-          <div className="rounded-panel border p-4" style={cardStyle}>
+          <div className="details-card rounded-panel border p-4" style={cardStyle}>
             <p className={overviewOpen ? "" : "line-clamp-4"}>{t.overview}</p>
             {t.overview.length > 280 && (
               <button className="mt-1 min-h-11 text-sm font-medium" style={{ color: pal.soft }} onClick={() => setOverviewOpen(!overviewOpen)}>
@@ -323,7 +322,7 @@ export default function Details() {
           </div>
         )}
         {cast.length > 0 && (
-          <div className="rounded-panel border p-4" style={cardStyle}>
+          <div className="details-card rounded-panel border p-4" style={cardStyle}>
             <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.25em]">
               <span className="h-3.5 w-1 rounded" style={{ backgroundColor: pal.accent }} />
               Cast
@@ -341,7 +340,7 @@ export default function Details() {
         )}
 
         {data.episodes.length > 0 && (
-          <div className="rounded-panel border p-4" style={cardStyle}>
+          <div className="details-card rounded-panel border p-4" style={cardStyle}>
             <div className="mb-2 flex items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.25em]">
                 <span className="h-3.5 w-1 rounded" style={{ backgroundColor: pal.accent }} />
@@ -422,7 +421,7 @@ export default function Details() {
           </div>
         )}
 
-        <div className="rounded-panel border p-4" style={cardStyle}>
+        <div className="details-card rounded-panel border p-4" style={cardStyle}>
           <label className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.25em]" htmlFor="notes">
             <span className="h-3.5 w-1 rounded" style={{ backgroundColor: pal.accent }} />
             Notes
@@ -444,7 +443,7 @@ export default function Details() {
           />
         </div>
 
-        <div className="rounded-panel border p-4" style={cardStyle}>
+        <div className="details-card rounded-panel border p-4" style={cardStyle}>
           <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.25em]">
             <span className="h-3.5 w-1 rounded" style={{ backgroundColor: pal.accent }} />
             Collections
@@ -475,7 +474,7 @@ export default function Details() {
           </div>
         </div>
 
-        <div className="rounded-panel border p-4" style={cardStyle}>
+        <div className="details-card rounded-panel border p-4" style={cardStyle}>
           <button
             className="min-h-11 text-sm text-white/70"
             aria-expanded={showFix}
@@ -575,6 +574,7 @@ export default function Details() {
           )}
         </div>
       </Sheet>
+    </div>
     </div>
   );
 }

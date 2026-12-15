@@ -1,4 +1,4 @@
-use super::models::{Franchise, Library, Title};
+use super::models::{Franchise, HomeFeed, Library, TitleCard};
 use crate::error::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -637,7 +637,42 @@ pub struct ListTitlesParams {
     pub runtime_max: Option<i64>,
 }
 
-pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<Title>> {
+/// Columns for `TitleCard`, in mapper order. Prefix `t.` assumed.
+const CARD_COLS: &str = "t.id, t.kind, t.title, t.year, t.runtime_min, t.tmdb_rating, \
+     t.imdb_rating, t.poster_path, t.backdrop_path, t.match_status, t.added_at, t.tagline";
+
+fn card_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TitleCard> {
+    Ok(TitleCard {
+        id: r.get(0)?,
+        kind: r.get(1)?,
+        title: r.get(2)?,
+        year: r.get(3)?,
+        runtime_min: r.get(4)?,
+        tmdb_rating: r.get(5)?,
+        imdb_rating: r.get(6)?,
+        poster_path: r.get(7)?,
+        backdrop_path: r.get(8)?,
+        match_status: r.get(9)?,
+        added_at: r.get(10)?,
+        tagline: r.get(11)?,
+    })
+}
+
+fn query_cards(
+    conn: &Connection,
+    sql: &str,
+    params: &[&dyn rusqlite::ToSql],
+) -> Result<Vec<TitleCard>> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(params, card_from_row)?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<TitleCard>> {
     let order = match p.sort.as_deref() {
         Some("year") => "t.year IS NULL, t.year DESC, t.title COLLATE NOCASE, t.id",
         Some("added") => "t.added_at DESC, t.id DESC",
@@ -646,9 +681,7 @@ pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<Title>
         _ => "t.title COLLATE NOCASE, t.id",
     };
     let sql = format!(
-        "SELECT t.id, t.kind, t.title, t.original_title, t.year, t.tmdb_id, t.overview, t.tagline, \
-         t.runtime_min, t.genres, t.cast_json, t.tmdb_rating, t.poster_path, t.backdrop_path, \
-         t.match_status, t.added_at, t.release_date, t.franchise_id, t.franchise_name, t.ambient_rgb, t.imdb_id, t.imdb_rating FROM titles t \
+        "SELECT {CARD_COLS} FROM titles t \
          LEFT JOIN user_data ud ON ud.title_id = t.id \
          WHERE (?1 IS NULL OR t.kind = ?1) \
          AND (?2 IS NULL OR t.title LIKE '%' || ?2 || '%' ESCAPE '\\' \
@@ -693,38 +726,101 @@ pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<Title>
             p.runtime_min,
             p.runtime_max,
         ],
-        |r| {
-            Ok(Title {
-                id: r.get(0)?,
-                kind: r.get(1)?,
-                title: r.get(2)?,
-                original_title: r.get(3)?,
-                year: r.get(4)?,
-                tmdb_id: r.get(5)?,
-                overview: r.get(6)?,
-                tagline: r.get(7)?,
-                runtime_min: r.get(8)?,
-                genres: r.get(9)?,
-                cast_json: r.get(10)?,
-                tmdb_rating: r.get(11)?,
-                poster_path: r.get(12)?,
-                backdrop_path: r.get(13)?,
-                match_status: r.get(14)?,
-                added_at: r.get(15)?,
-                release_date: r.get(16)?,
-                franchise_id: r.get(17)?,
-                franchise_name: r.get(18)?,
-                ambient_rgb: r.get(19)?,
-                imdb_id: r.get::<_, Option<String>>(20)?.filter(|v| !v.is_empty()),
-                imdb_rating: r.get(21)?,
-            })
-        },
+        card_from_row,
     )?;
     let mut out = Vec::new();
     for row in rows {
         out.push(row?);
     }
     Ok(out)
+}
+
+/// One-call Home payload (Phase 1.2): replaces five `list_titles`
+/// round-trips (incl. a 1000-row full-Title fetch) with slim cards.
+pub fn home_feed(conn: &Connection) -> Result<HomeFeed> {
+    let today: String = conn.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?;
+    home_feed_on(conn, &today)
+}
+
+/// `today` is a local `YYYY-MM-DD` date (split out for tests).
+fn home_feed_on(conn: &Connection, today: &str) -> Result<HomeFeed> {
+    let recent = |kind: &str| {
+        list_titles(
+            conn,
+            &ListTitlesParams {
+                kind: Some(kind.into()),
+                sort: Some("added".into()),
+                limit: Some(20),
+                ..Default::default()
+            },
+        )
+    };
+    let favorites = list_titles(
+        conn,
+        &ListTitlesParams {
+            favorite: Some(true),
+            sort: Some("added".into()),
+            limit: Some(20),
+            ..Default::default()
+        },
+    )?;
+    let available = "EXISTS (SELECT 1 FROM title_files tf WHERE tf.title_id = t.id)";
+    let mosaic = query_cards(
+        conn,
+        &format!(
+            "SELECT {CARD_COLS} FROM titles t WHERE {available} \
+             ORDER BY t.backdrop_path IS NULL, t.added_at DESC, t.id DESC LIMIT 12"
+        ),
+        &[],
+    )?;
+    let hero = query_cards(
+        conn,
+        &format!(
+            "SELECT {CARD_COLS} FROM titles t WHERE {available} \
+             AND t.backdrop_path IS NOT NULL \
+             AND t.match_status IN ('matched', 'manual') \
+             ORDER BY t.added_at DESC, t.id DESC LIMIT 5"
+        ),
+        &[],
+    )?;
+    let pool = query_cards(
+        conn,
+        &format!(
+            "SELECT {CARD_COLS} FROM titles t WHERE {available} \
+             AND t.poster_path IS NOT NULL \
+             AND t.match_status IN ('matched', 'manual') ORDER BY t.id"
+        ),
+        &[],
+    )?;
+    // Deterministic by date (same hash the UI used before).
+    let film_of_day = if pool.is_empty() {
+        None
+    } else {
+        let mut h: u32 = 0;
+        for c in today.bytes() {
+            h = h.wrapping_mul(31).wrapping_add(c as u32);
+        }
+        Some(pool[(h as usize) % pool.len()].clone())
+    };
+    let mmdd = today.get(5..10).unwrap_or("");
+    let on_this_day = query_cards(
+        conn,
+        &format!(
+            "SELECT {CARD_COLS} FROM titles t WHERE {available} \
+             AND substr(t.release_date, 6, 5) = ?1 \
+             ORDER BY t.added_at DESC, t.id DESC LIMIT 20"
+        ),
+        &[&mmdd],
+    )?;
+    Ok(HomeFeed {
+        recent_movies: recent("movie")?,
+        recent_series: recent("series")?,
+        favorites,
+        mosaic,
+        hero,
+        film_of_day,
+        on_this_day,
+    })
 }
 
 /// Distinct genres across all titles (from the JSON array in `titles.genres`).
@@ -802,48 +898,19 @@ pub fn set_watchlist(conn: &Connection, title_id: i64, on: bool) -> Result<()> {
     Ok(())
 }
 
-/// Watchlisted titles that have an available file, newest flag first
-/// (added_at order; user_data has no timestamp column).
-pub fn list_watchlist(conn: &Connection) -> Result<Vec<Title>> {
-    let mut stmt = conn.prepare(
-        "SELECT t.id, t.kind, t.title, t.original_title, t.year, t.tmdb_id, t.overview, t.tagline, \
-         t.runtime_min, t.genres, t.cast_json, t.tmdb_rating, t.poster_path, t.backdrop_path, \
-         t.match_status, t.added_at, t.release_date, t.franchise_id, t.franchise_name, t.ambient_rgb, t.imdb_id, t.imdb_rating \
-         FROM titles t JOIN user_data ud ON ud.title_id = t.id AND ud.watchlist = 1 \
-         WHERE EXISTS (SELECT 1 FROM title_files tf WHERE tf.title_id = t.id) \
-         ORDER BY t.title COLLATE NOCASE, t.id",
-    )?;
-    let rows = stmt.query_map([], |r| {
-        Ok(Title {
-            id: r.get(0)?,
-            kind: r.get(1)?,
-            title: r.get(2)?,
-            original_title: r.get(3)?,
-            year: r.get(4)?,
-            tmdb_id: r.get(5)?,
-            overview: r.get(6)?,
-            tagline: r.get(7)?,
-            runtime_min: r.get(8)?,
-            genres: r.get(9)?,
-            cast_json: r.get(10)?,
-            tmdb_rating: r.get(11)?,
-            poster_path: r.get(12)?,
-            backdrop_path: r.get(13)?,
-            match_status: r.get(14)?,
-            added_at: r.get(15)?,
-            release_date: r.get(16)?,
-            franchise_id: r.get(17)?,
-            franchise_name: r.get(18)?,
-            ambient_rgb: r.get(19)?,
-            imdb_id: r.get::<_, Option<String>>(20)?.filter(|v| !v.is_empty()),
-            imdb_rating: r.get(21)?,
-        })
-    })?;
-    let mut out = Vec::new();
-    for row in rows {
-        out.push(row?);
-    }
-    Ok(out)
+/// Watchlisted titles that have an available file, title order
+/// (user_data has no timestamp column).
+pub fn list_watchlist(conn: &Connection) -> Result<Vec<TitleCard>> {
+    query_cards(
+        conn,
+        &format!(
+            "SELECT {CARD_COLS} FROM titles t \
+             JOIN user_data ud ON ud.title_id = t.id AND ud.watchlist = 1 \
+             WHERE EXISTS (SELECT 1 FROM title_files tf WHERE tf.title_id = t.id) \
+             ORDER BY t.title COLLATE NOCASE, t.id"
+        ),
+        &[],
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -1167,7 +1234,7 @@ mod continue_tests {
         (conn, lib)
     }
 
-    fn names(titles: &[Title]) -> Vec<&str> {
+    fn names(titles: &[TitleCard]) -> Vec<&str> {
         titles.iter().map(|t| t.title.as_str()).collect()
     }
 
@@ -1449,6 +1516,48 @@ mod continue_tests {
         )
         .unwrap();
         assert_eq!(names(&over), vec!["Long"]);
+    }
+
+    #[test]
+    fn home_feed_sections_and_deterministic_film() {
+        let (conn, lib) = list_setup();
+        let a = add_movie(&conn, lib, "Alpha", "matched");
+        let b = add_movie(&conn, lib, "Beta", "matched");
+        let c = add_movie(&conn, lib, "Gamma", "pending");
+        // a: backdrop+poster, released Dec 15; b: poster only; c: unmatched.
+        conn.execute(
+            "UPDATE titles SET poster_path='posters/a.jpg', backdrop_path='backdrops/a.jpg', \
+             release_date='2020-12-15', imdb_rating=8.5, added_at=100 WHERE id=?1",
+            [a],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE titles SET poster_path='posters/b.jpg', added_at=200 WHERE id=?1",
+            [b],
+        )
+        .unwrap();
+        conn.execute("UPDATE titles SET added_at=300 WHERE id=?1", [c])
+            .unwrap();
+        set_user_data(&conn, b, None, None, true).unwrap();
+
+        let feed = home_feed_on(&conn, "2026-12-15").unwrap();
+        // Recent = added_at DESC, slim cards carry imdb rating.
+        assert_eq!(names(&feed.recent_movies), vec!["Gamma", "Beta", "Alpha"]);
+        assert_eq!(feed.recent_movies[2].imdb_rating, Some(8.5));
+        assert!(feed.recent_series.is_empty());
+        assert_eq!(names(&feed.favorites), vec!["Beta"]);
+        // Mosaic prefers backdrop holders, then newest.
+        assert_eq!(names(&feed.mosaic), vec!["Alpha", "Gamma", "Beta"]);
+        // Hero: matched + backdrop only.
+        assert_eq!(names(&feed.hero), vec!["Alpha"]);
+        assert_eq!(names(&feed.on_this_day), vec!["Alpha"]);
+        // Film of the day: deterministic for a date, from matched+poster pool.
+        let again = home_feed_on(&conn, "2026-12-15").unwrap();
+        assert_eq!(
+            feed.film_of_day.as_ref().map(|t| t.id),
+            again.film_of_day.as_ref().map(|t| t.id)
+        );
+        assert!(matches!(feed.film_of_day.as_ref().map(|t| t.id), Some(x) if x == a || x == b));
     }
 
     #[test]

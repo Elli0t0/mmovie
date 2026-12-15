@@ -3,6 +3,7 @@ import { HashRouter, NavLink, Route, Routes } from "react-router-dom";
 import { listen } from "@tauri-apps/api/event";
 import { useQueryClient } from "@tanstack/react-query";
 import ToastHost from "./components/ToastHost";
+import PerfMeter, { perfEnabled } from "./components/PerfMeter";
 import { toast } from "./components/toast";
 import { useJobs } from "./components/jobs";
 import { BookIcon, FolderIcon, GridIcon, HomeIcon, SlidersIcon } from "./components/icons";
@@ -33,16 +34,19 @@ export default function App() {
   const qc = useQueryClient();
   const job = useJobs((s) => s.job);
   useEffect(() => {
+    let lastProgress = 0;
     const setJob = useJobs.getState().set;
     const uns = [
       listen("playback-ended", () => {
         qc.invalidateQueries({ queryKey: ["continue"] });
         qc.invalidateQueries({ queryKey: ["details"] });
         qc.invalidateQueries({ queryKey: ["titles"] });
+        qc.invalidateQueries({ queryKey: ["home"] });
       }),
       listen<EnrichSummary>("metadata-done", (e) => {
         setJob(null);
         qc.invalidateQueries({ queryKey: ["titles"] });
+        qc.invalidateQueries({ queryKey: ["home"] });
         qc.invalidateQueries({ queryKey: ["details"] });
         qc.invalidateQueries({ queryKey: ["continue"] });
         qc.invalidateQueries({ queryKey: ["stats"] });
@@ -60,9 +64,13 @@ export default function App() {
         }
       }),
       listen<string>("playback-error", (e) => toast.error(e.payload)),
-      listen("playback-progress", () =>
-        qc.invalidateQueries({ queryKey: ["continue"] }),
-      ),
+      listen("playback-progress", () => {
+        // Throttle: progress ticks must not invalidate on every event (P7).
+        const now = Date.now();
+        if (now - lastProgress < 15_000) return;
+        lastProgress = now;
+        qc.invalidateQueries({ queryKey: ["continue"] });
+      }),
       listen<Progress>("scan-progress", (e) => {
         const { done, total } = e.payload;
         // done === total (incl. empty scan) means scanning finished.
@@ -95,8 +103,8 @@ export default function App() {
             <div className="sticky top-0 z-30 h-0.5 bg-surface-2" role="progressbar"
               aria-label={job.label} aria-valuemin={0} aria-valuemax={job.total || undefined}
               aria-valuenow={job.total > 0 ? job.done : undefined}>
-              <div className={`h-full bg-accent transition-[width] ${pct == null ? "w-1/6 animate-pulse" : ""}`}
-                style={pct == null ? undefined : { width: `${pct}%` }} />
+              <div className={`h-full origin-left bg-accent transition-transform duration-150 ${pct == null ? "w-1/6 animate-pulse" : "w-full"}`}
+                style={pct == null ? undefined : { transform: `scaleX(${pct / 100})` }} />
             </div>
           )}
           <Suspense fallback={<p className="p-6 text-muted">Loading…</p>}>
@@ -113,6 +121,7 @@ export default function App() {
           </Suspense>
         </main>
         <ToastHost />
+        {perfEnabled() && <PerfMeter />}
       </div>
     </HashRouter>
   );

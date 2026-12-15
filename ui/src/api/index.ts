@@ -1,5 +1,4 @@
-import { invoke, convertFileSrc } from "@tauri-apps/api/core";
-import { appDataDir, join } from "@tauri-apps/api/path";
+import { invoke } from "@tauri-apps/api/core";
 
 export interface Library {
   id: number;
@@ -31,6 +30,32 @@ export interface Title {
   ambient_rgb: string | null;
   imdb_id: string | null;
   imdb_rating: number | null;
+}
+
+/** Slim list DTO (Phase 1.2): list/home rows only; full Title via getDetails. */
+export interface TitleCard {
+  id: number;
+  kind: "movie" | "series";
+  title: string;
+  year: number | null;
+  runtime_min: number | null;
+  tmdb_rating: number | null;
+  imdb_rating: number | null;
+  poster_path: string | null;
+  backdrop_path: string | null;
+  match_status: string;
+  added_at: number;
+  tagline: string | null;
+}
+
+export interface HomeFeed {
+  recent_movies: TitleCard[];
+  recent_series: TitleCard[];
+  favorites: TitleCard[];
+  mosaic: TitleCard[];
+  hero: TitleCard[];
+  film_of_day: TitleCard | null;
+  on_this_day: TitleCard[];
 }
 
 export interface Franchise {
@@ -88,7 +113,7 @@ const apiBase = {
     runtimeMin?: number;
     runtimeMax?: number;
   }) =>
-    invoke<Title[]>("list_titles", {
+    invoke<TitleCard[]>("list_titles", {
       kind: args.kind ?? null,
       query: args.query ?? null,
       sort: args.sort ?? null,
@@ -110,7 +135,8 @@ const apiBase = {
   recapStats: () => invoke<RecapStats>("recap_stats"),
   setWatchlist: (titleId: number, on: boolean) =>
     invoke<void>("set_watchlist", { titleId, on }),
-  listWatchlist: () => invoke<Title[]>("list_watchlist"),
+  listWatchlist: () => invoke<TitleCard[]>("list_watchlist"),
+  homeFeed: () => invoke<HomeFeed>("home_feed"),
   importLetterboxd: (csv: string) =>
     invoke<ImportSummary>("import_letterboxd", { csv }),
   listImported: () => invoke<ImportedEntry[]>("list_imported"),
@@ -120,15 +146,6 @@ const apiBase = {
     invoke<void>("set_settings", { values }),
 };
 
-let dataDirPromise: Promise<string> | null = null;
-
-/** Local cached image path (relative to <app_data>/images) -> asset URL. */
-export async function imageUrl(rel: string | null): Promise<string | null> {
-  if (!rel) return null;
-  dataDirPromise ??= appDataDir();
-  const dir = await dataDirPromise;
-  return convertFileSrc(await join(dir, "images", rel));
-}
 
 export interface EpisodeRow {
   id: number; season: number; episode: number;

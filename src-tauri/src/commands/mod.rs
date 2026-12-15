@@ -1,10 +1,11 @@
 use crate::state::AppState;
-use mmovie_core::db::models::{Library, Title};
+use mmovie_core::db::models::{HomeFeed, Library, TitleCard};
 use mmovie_core::db::queries;
 use mmovie_core::images::ImageCache;
 use mmovie_core::indexer::{index_files, IndexStats};
 use mmovie_core::metadata::{
-    backfill_ambient_local, backfill_imdb, enrich_pending, repair_missing_posters, EnrichSummary,
+    backfill_ambient_local, backfill_backdrop_thumbs, backfill_imdb, enrich_pending,
+    repair_missing_posters, EnrichSummary,
 };
 use mmovie_core::scanner::{FileSource, FsSource};
 use mmovie_core::{settings, tmdb::Tmdb};
@@ -88,7 +89,7 @@ pub fn list_titles(
     favorite: Option<bool>,
     runtime_min: Option<i64>,
     runtime_max: Option<i64>,
-) -> Result<Vec<Title>, String> {
+) -> Result<Vec<TitleCard>, String> {
     let params = queries::ListTitlesParams {
         kind,
         query,
@@ -106,6 +107,11 @@ pub fn list_titles(
         runtime_max,
     };
     queries::list_titles(&state.lock_db(), &params).map_err(err)
+}
+
+#[tauri::command]
+pub fn home_feed(state: State<'_, AppState>) -> Result<HomeFeed, String> {
+    queries::home_feed(&state.lock_db()).map_err(err)
 }
 
 #[tauri::command]
@@ -136,9 +142,7 @@ pub fn set_watchlist(state: State<'_, AppState>, title_id: i64, on: bool) -> Res
 }
 
 #[tauri::command]
-pub fn list_watchlist(
-    state: State<'_, AppState>,
-) -> Result<Vec<mmovie_core::db::models::Title>, String> {
+pub fn list_watchlist(state: State<'_, AppState>) -> Result<Vec<TitleCard>, String> {
     queries::list_watchlist(&state.lock_db()).map_err(err)
 }
 
@@ -509,6 +513,22 @@ fn spawn_enrich(app: AppHandle, state: &AppState, retry: bool) {
             }
         }
         let _ = app.emit("metadata-done", summary);
+        // Low-priority w780 backdrop thumbs for existing titles,
+        // sequential + cancellable; refresh UI if any landed.
+        match mmovie_core::tmdb::http_client(proxy.as_deref()) {
+            Ok(http) => {
+                let cancel = std::sync::atomic::AtomicBool::new(false);
+                match backfill_backdrop_thumbs(&db, &http, &images, &cancel).await {
+                    Ok(n) if n > 0 => {
+                        eprintln!("mmovie: backdrop thumbs filled for {n} titles");
+                        let _ = app.emit("metadata-done", EnrichSummary::default());
+                    }
+                    Ok(_) => {}
+                    Err(e) => eprintln!("mmovie: backdrop thumb backfill failed: {e}"),
+                }
+            }
+            Err(e) => eprintln!("mmovie: backdrop thumb backfill client failed: {e}"),
+        }
     });
 }
 
