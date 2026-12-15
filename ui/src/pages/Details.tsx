@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, imageUrl, type TmdbHit } from "../api";
 import { CheckIcon, ChevronLeftIcon, HeartIcon, PlayIcon } from "../components/icons";
 import RatingStars from "../components/RatingStars";
+import ScoreRing from "../components/ScoreRing";
+import Sheet from "../components/Sheet";
 import { toast } from "../components/toast";
 import { usePlayer } from "../hooks/usePlayer";
 
@@ -40,6 +42,7 @@ export default function Details() {
   const [seasonSel, setSeasonSel] = useState<number | null>(null);
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [fixOpen, setFixOpen] = useState<boolean | null>(null);
+  const [listOpen, setListOpen] = useState(false);
 
   useEffect(() => {
     imageUrl(data?.title.backdrop_path ?? null).then(setBackdrop);
@@ -95,9 +98,14 @@ export default function Details() {
     <div>
       {backButton}
       {backdrop && (
-        <div className="relative h-56 bg-surface sm:h-72">
-          <img src={backdrop} alt="" className="h-full w-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-t from-bg to-transparent" />
+        <div className="relative h-[52dvh] min-h-[320px] overflow-hidden bg-surface sm:h-[60dvh]">
+          <img src={backdrop} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/60 to-transparent" />
+          {t.tmdb_rating != null && (
+            <div className="absolute right-4 top-[calc(env(safe-area-inset-top)+0.5rem)] rounded-full bg-black/50 p-1">
+              <ScoreRing value={t.tmdb_rating} />
+            </div>
+          )}
         </div>
       )}
       <div className={`flex gap-4 px-4 sm:gap-6 sm:px-6 ${backdrop ? "" : "pt-16"}`}>
@@ -109,27 +117,28 @@ export default function Details() {
           />
         )}
         <div className="min-w-0 flex-1 pt-4">
-          <h1 className="text-2xl font-semibold">
-            {t.title} {t.year ? <span className="text-muted">({t.year})</span> : null}
-          </h1>
+          {t.tagline && (
+            <p className="truncate text-[10px] uppercase tracking-[0.3em] text-muted">{t.tagline}</p>
+          )}
+          <h1 className="text-3xl font-light uppercase leading-tight tracking-[0.2em]">{t.title}</h1>
           <p className="mt-1 text-sm text-muted">
             {[
+              t.year,
               t.runtime_min ? `${t.runtime_min} min` : null,
-              t.tmdb_rating ? `TMDB ★ ${t.tmdb_rating.toFixed(1)}` : null,
+              !backdrop && t.tmdb_rating ? `TMDB ★ ${t.tmdb_rating.toFixed(1)}` : null,
             ]
               .filter(Boolean)
-              .join(" · ")}
+              .join(" | ")}
           </p>
           {genres.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {genres.map((g) => (
-                <span key={g} className="rounded-full bg-surface px-2.5 py-1 text-xs text-muted">
+                <span key={g} className="rounded-full border border-border px-3 py-1 text-xs">
                   {g}
                 </span>
               ))}
             </div>
           )}
-          {t.tagline && <p className="mt-2 italic text-muted">{t.tagline}</p>}
         </div>
       </div>
 
@@ -167,6 +176,12 @@ export default function Details() {
             >
               <HeartIcon className="size-6" />
             </button>
+            <button
+              className="min-h-11 shrink-0 whitespace-nowrap rounded-full border border-border px-4 text-sm"
+              onClick={() => setListOpen(true)}
+            >
+              + List
+            </button>
             {!isSeries && data.file_id != null && (
               <button
                 className="min-h-11 shrink-0 whitespace-nowrap rounded-panel bg-surface px-4 text-sm"
@@ -198,9 +213,20 @@ export default function Details() {
           </div>
         )}
         {cast.length > 0 && (
-          <p className="text-sm text-muted">
-            Cast: {cast.slice(0, 10).map((c) => c.name).join(", ")}
-          </p>
+          <div>
+            <h2 className="mb-2 font-medium">Cast</h2>
+            <div className="flex gap-3 overflow-x-auto pb-1">
+              {cast.slice(0, 15).map((c) => (
+                <div key={c.name} className="w-20 shrink-0 text-center">
+                  <div className="mx-auto grid size-14 place-items-center rounded-full bg-surface-2 text-sm font-semibold text-muted">
+                    {c.name.split(" ").map((w) => w[0]).slice(0, 2).join("")}
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-xs leading-tight">{c.name}</p>
+                  {c.character && <p className="line-clamp-1 text-[11px] text-muted">{c.character}</p>}
+                </div>
+              ))}
+            </div>
+          </div>
         )}
 
         {data.episodes.length > 0 && (
@@ -385,6 +411,31 @@ export default function Details() {
           )}
         </div>
       </div>
+      <Sheet open={listOpen} onClose={() => setListOpen(false)} title="Add to list">
+        <div className="flex flex-wrap gap-2">
+          {collections.data?.map((c) => {
+            const on = data.collection_ids.includes(c.id);
+            return (
+              <button
+                key={c.id}
+                aria-pressed={on}
+                onClick={() =>
+                  api.setCollectionItem(c.id, titleId, !on).then(() => {
+                    qc.invalidateQueries({ queryKey: ["details", titleId] });
+                    qc.invalidateQueries({ queryKey: ["collections"] });
+                  })
+                }
+                className={`min-h-11 rounded-full px-4 text-sm ${on ? "bg-accent text-white" : "bg-surface text-muted"}`}
+              >
+                {on ? "✓ " : "+ "}{c.name}
+              </button>
+            );
+          })}
+          {collections.data?.length === 0 && (
+            <p className="text-sm text-muted">No collections yet — create one in the Collections tab.</p>
+          )}
+        </div>
+      </Sheet>
     </div>
   );
 }
