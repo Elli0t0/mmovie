@@ -44,6 +44,12 @@ export interface WatchLogEntry {
   season: number | null; episode: number | null; watched_at: number;
 }
 
+export interface ImportedEntry {
+  id: number; name: string; year: number | null; uri: string | null;
+  title_id: number | null; poster_path: string | null;
+}
+export interface ImportSummary { imported: number; owned: number; not_in_library: number; }
+
 export interface RecapStats {
   total: number; movies: number; episodes: number; minutes: number;
   distinct_titles: number; avg_rating: number | null; rated: number;
@@ -100,6 +106,13 @@ const apiBase = {
   listFranchises: () => invoke<Franchise[]>("list_franchises"),
   listWatchLog: () => invoke<WatchLogEntry[]>("list_watch_log"),
   recapStats: () => invoke<RecapStats>("recap_stats"),
+  setWatchlist: (titleId: number, on: boolean) =>
+    invoke<void>("set_watchlist", { titleId, on }),
+  listWatchlist: () => invoke<Title[]>("list_watchlist"),
+  importLetterboxd: (csv: string) =>
+    invoke<ImportSummary>("import_letterboxd", { csv }),
+  listImported: () => invoke<ImportedEntry[]>("list_imported"),
+  deleteImported: (id: number) => invoke<void>("delete_imported", { id }),
   getSettings: () => invoke<Record<string, string>>("get_settings"),
   setSettings: (values: Record<string, string>) =>
     invoke<void>("set_settings", { values }),
@@ -132,6 +145,7 @@ export interface TitleDetails {
   rating: number | null;
   notes: string | null;
   favorite: boolean;
+  watchlist: boolean;
   collection_ids: number[];
 }
 
