@@ -12,7 +12,17 @@ allows it.
 Status: 0.1.0. Linux (Arch) released, Android in progress.
 Windows/macOS/iOS are non-goals.
 
-## Install (Arch Linux)
+## Install (Linux)
+
+One line — downloads the latest AppImage, installs it to
+`~/.local/bin/mmovie.AppImage` and adds a desktop entry (no root).
+Re-run it any time to update:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/Elli0t0/mmovie/main/scripts/install.sh)
+```
+
+### Arch Linux (build from source)
 
 ```bash
 git clone https://github.com/Elli0t0/mmovie.git
@@ -24,7 +34,7 @@ This builds from source and installs with pacman, using the system
 `webkit2gtk-4.1`, `gtk3` and `mpv` packages. Update later with
 `git pull` in the clone and `makepkg -si` again.
 
-Other Linux distros: download the AppImage from the
+Manual AppImage install: download the AppImage from the
 [latest release](https://github.com/Elli0t0/mmovie/releases/latest),
 then:
 

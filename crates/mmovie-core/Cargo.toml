@@ -7,7 +7,7 @@ description = "Pure Rust core library for mmovie (no Tauri dependency)"
 
 [dependencies]
 regex = "1"
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "socks", "query"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "socks", "query"] }
 webpki-roots = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
