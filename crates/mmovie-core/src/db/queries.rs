@@ -89,7 +89,7 @@ pub fn get_title_details(conn: &Connection, title_id: i64) -> Result<Option<Titl
         .query_row(
             "SELECT id, kind, title, original_title, year, tmdb_id, overview, tagline, \
              runtime_min, genres, cast_json, tmdb_rating, poster_path, backdrop_path, \
-             match_status, added_at, release_date, franchise_id, franchise_name FROM titles WHERE id = ?1",
+             match_status, added_at, release_date, franchise_id, franchise_name, ambient_rgb FROM titles WHERE id = ?1",
             params![title_id],
             |r| {
                 Ok(super::models::Title {
@@ -112,6 +112,7 @@ pub fn get_title_details(conn: &Connection, title_id: i64) -> Result<Option<Titl
                     release_date: r.get(16)?,
                     franchise_id: r.get(17)?,
                     franchise_name: r.get(18)?,
+                ambient_rgb: r.get(19)?,
                 })
             },
         )
@@ -642,7 +643,7 @@ pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<Title>
     let sql = format!(
         "SELECT t.id, t.kind, t.title, t.original_title, t.year, t.tmdb_id, t.overview, t.tagline, \
          t.runtime_min, t.genres, t.cast_json, t.tmdb_rating, t.poster_path, t.backdrop_path, \
-         t.match_status, t.added_at, t.release_date, t.franchise_id, t.franchise_name FROM titles t \
+         t.match_status, t.added_at, t.release_date, t.franchise_id, t.franchise_name, t.ambient_rgb FROM titles t \
          LEFT JOIN user_data ud ON ud.title_id = t.id \
          WHERE (?1 IS NULL OR t.kind = ?1) \
          AND (?2 IS NULL OR t.title LIKE '%' || ?2 || '%' ESCAPE '\\' \
@@ -708,6 +709,7 @@ pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<Title>
                 release_date: r.get(16)?,
                 franchise_id: r.get(17)?,
                 franchise_name: r.get(18)?,
+                ambient_rgb: r.get(19)?,
             })
         },
     )?;

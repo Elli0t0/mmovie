@@ -120,6 +120,7 @@ pub struct MatchFields {
     pub backdrop: Option<String>,
     pub franchise_id: Option<i64>,
     pub franchise_name: Option<String>,
+    pub ambient_rgb: Option<String>,
 }
 
 impl MatchFields {
@@ -128,6 +129,7 @@ impl MatchFields {
         poster: Option<String>,
         backdrop: Option<String>,
         cast_json: String,
+        ambient_rgb: Option<String>,
     ) -> Self {
         Self {
             tmdb_id: d.id,
@@ -145,6 +147,7 @@ impl MatchFields {
             backdrop,
             franchise_id: d.belongs_to_collection.as_ref().map(|c| c.id),
             franchise_name: d.belongs_to_collection.as_ref().map(|c| c.name.clone()),
+            ambient_rgb,
         }
     }
     fn from_tv(
@@ -152,6 +155,7 @@ impl MatchFields {
         poster: Option<String>,
         backdrop: Option<String>,
         cast_json: String,
+        ambient_rgb: Option<String>,
     ) -> Self {
         Self {
             tmdb_id: d.id,
@@ -169,6 +173,7 @@ impl MatchFields {
             backdrop,
             franchise_id: None,
             franchise_name: None,
+            ambient_rgb,
         }
     }
 }
@@ -256,7 +261,7 @@ fn save_match(
          tmdb_rating = ?10, poster_path = COALESCE(?11, poster_path), \
          backdrop_path = COALESCE(?12, backdrop_path), match_status = ?13, \
          release_date = COALESCE(?14, release_date), franchise_id = ?15, \
-         franchise_name = ?16 WHERE id = ?17",
+         franchise_name = ?16, ambient_rgb = COALESCE(?17, ambient_rgb) WHERE id = ?18",
         params![
             f.tmdb_id,
             f.title,
@@ -274,6 +279,7 @@ fn save_match(
             f.release_date,
             f.franchise_id,
             f.franchise_name,
+            f.ambient_rgb,
             target
         ],
     )?;
@@ -430,7 +436,8 @@ pub async fn enrich_pending(
                             let (cast, cf) =
                                 cast_json_with_photos(images, tmdb, &d.credits.cast).await;
                             summary.images_failed += pf as usize + bf as usize + cf;
-                            let fields = MatchFields::from_tv(&d, poster, backdrop, cast);
+                            let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
+                            let fields = MatchFields::from_tv(&d, poster, backdrop, cast, ambient);
                             let conn = db.lock().unwrap_or_else(|e| e.into_inner());
                             Some(save_match(&conn, p.id, &p.kind, &fields, "matched")?)
                         }
@@ -450,7 +457,9 @@ pub async fn enrich_pending(
                             let (cast, cf) =
                                 cast_json_with_photos(images, tmdb, &d.credits.cast).await;
                             summary.images_failed += pf as usize + bf as usize + cf;
-                            let fields = MatchFields::from_movie(&d, poster, backdrop, cast);
+                            let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
+                            let fields =
+                                MatchFields::from_movie(&d, poster, backdrop, cast, ambient);
                             let conn = db.lock().unwrap_or_else(|e| e.into_inner());
                             Some(save_match(&conn, p.id, &p.kind, &fields, "matched")?)
                         }
@@ -484,7 +493,7 @@ fn repair_candidates(conn: &Connection, limit: i64) -> Result<Vec<RepairCandidat
     let mut stmt = conn.prepare(
         "SELECT id, kind, tmdb_id FROM titles \
          WHERE match_status IN ('matched', 'manual') AND tmdb_id IS NOT NULL \
-           AND (poster_path IS NULL \
+           AND (poster_path IS NULL OR ambient_rgb IS NULL \
                 OR (cast_json LIKE '%\"profile_path\":\"/%' \
                     AND cast_json NOT LIKE '%\"profile\":\"cast/%')) \
          ORDER BY id LIMIT ?1",
@@ -511,6 +520,33 @@ pub async fn repair_missing_posters(
     tmdb: &Tmdb,
     images: &ImageCache,
 ) -> Result<EnrichSummary> {
+    // Local backfill first: titles with a cached poster but no ambient
+    // color need no network. Cap 50/run like the rest of repair.
+    {
+        let rows: Vec<(i64, String)> = {
+            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+            let mut stmt = conn.prepare(
+                "SELECT id, poster_path FROM titles \
+                 WHERE poster_path IS NOT NULL AND ambient_rgb IS NULL \
+                 ORDER BY id LIMIT 50",
+            )?;
+            let mapped = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let mut v = Vec::new();
+            for r in mapped {
+                v.push(r?);
+            }
+            v
+        };
+        for (id, poster) in rows {
+            if let Some(color) = images.ambient_for(&poster) {
+                let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                conn.execute(
+                    "UPDATE titles SET ambient_rgb = ?1 WHERE id = ?2",
+                    params![color, id],
+                )?;
+            }
+        }
+    }
     let candidates = {
         let conn = db.lock().unwrap_or_else(|e| e.into_inner());
         repair_candidates(&conn, 50)?
@@ -541,13 +577,14 @@ pub async fn repair_missing_posters(
         let (cast, cf) = cast_json_with_photos(images, tmdb, &cast).await;
         summary.images_failed += pf as usize + bf as usize + cf;
         let has_cast_photo = cast.contains("\"profile\":\"cast/");
+        let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
         if poster.is_some() || backdrop.is_some() || has_cast_photo {
             let conn = db.lock().unwrap_or_else(|e| e.into_inner());
             conn.execute(
                 "UPDATE titles SET poster_path = COALESCE(?1, poster_path), \
-                 backdrop_path = COALESCE(?2, backdrop_path), cast_json = ?3 \
-                 WHERE id = ?4",
-                params![poster, backdrop, cast, c.id],
+                 backdrop_path = COALESCE(?2, backdrop_path), cast_json = ?3, \
+                 ambient_rgb = COALESCE(?4, ambient_rgb) WHERE id = ?5",
+                params![poster, backdrop, cast, ambient, c.id],
             )?;
             if poster.is_some() || has_cast_photo {
                 summary.matched += 1;
@@ -578,7 +615,8 @@ pub async fn apply_manual_match(
         let (poster, _) = fetch_image(images, tmdb, "posters", &d.poster_path).await;
         let (backdrop, _) = fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
         let (cast, _) = cast_json_with_photos(images, tmdb, &d.credits.cast).await;
-        let fields = MatchFields::from_tv(&d, poster, backdrop, cast);
+        let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
+        let fields = MatchFields::from_tv(&d, poster, backdrop, cast, ambient);
         let surviving = {
             let conn = db.lock().unwrap_or_else(|e| e.into_inner());
             save_match(&conn, title_id, &kind, &fields, "manual")?
@@ -589,7 +627,8 @@ pub async fn apply_manual_match(
         let (poster, _) = fetch_image(images, tmdb, "posters", &d.poster_path).await;
         let (backdrop, _) = fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
         let (cast, _) = cast_json_with_photos(images, tmdb, &d.credits.cast).await;
-        let fields = MatchFields::from_movie(&d, poster, backdrop, cast);
+        let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
+        let fields = MatchFields::from_movie(&d, poster, backdrop, cast, ambient);
         let conn = db.lock().unwrap_or_else(|e| e.into_inner());
         save_match(&conn, title_id, &kind, &fields, "manual")?;
     }
@@ -618,6 +657,7 @@ mod tests {
             backdrop: None,
             franchise_id: Some(77),
             franchise_name: Some("Invincible Collection".into()),
+            ambient_rgb: Some("#d21e28".into()),
         }
     }
 
@@ -744,8 +784,8 @@ mod tests {
             .unwrap();
         }
         conn.execute(
-            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path) \
-             VALUES ('movie', 'HasPoster', 999, 'matched', 'posters/a.jpg')",
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb) \
+             VALUES ('movie', 'HasPoster', 999, 'matched', 'posters/a.jpg', '#112233')",
             [],
         )
         .unwrap();
@@ -757,16 +797,16 @@ mod tests {
         assert_eq!(repair_candidates(&conn, 50).unwrap().len(), 50);
         // Poster present but cast photos not downloaded yet -> candidate.
         conn.execute(
-            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, cast_json) \
-             VALUES ('movie', 'CastMissing', 1000, 'matched', 'posters/b.jpg', \
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, cast_json) \
+             VALUES ('movie', 'CastMissing', 1000, 'matched', 'posters/b.jpg', '#112233', \
                      '[{\"name\":\"A\",\"profile_path\":\"/a.jpg\",\"profile\":null}]')",
             [],
         )
         .unwrap();
         // Poster + local cast photo -> not a candidate.
         conn.execute(
-            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, cast_json) \
-             VALUES ('movie', 'CastDone', 1001, 'matched', 'posters/c.jpg', \
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, cast_json) \
+             VALUES ('movie', 'CastDone', 1001, 'matched', 'posters/c.jpg', '#112233', \
                      '[{\"name\":\"A\",\"profile_path\":\"/a.jpg\",\"profile\":\"cast/a.jpg\"}]')",
             [],
         )
@@ -779,6 +819,19 @@ mod tests {
         assert!(ids.contains(&1000));
         assert!(!ids.contains(&1001));
         assert!(!ids.contains(&999));
+        // Poster present but ambient missing -> candidate (backfill).
+        conn.execute(
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path) \
+             VALUES ('movie', 'AmbientMissing', 1002, 'matched', 'posters/d.jpg')",
+            [],
+        )
+        .unwrap();
+        let ids: Vec<i64> = repair_candidates(&conn, 100)
+            .unwrap()
+            .iter()
+            .map(|c| c.tmdb_id)
+            .collect();
+        assert!(ids.contains(&1002));
     }
 
     #[test]

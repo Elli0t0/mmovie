@@ -28,6 +28,7 @@ export interface Title {
   added_at: number;
   franchise_id: number | null;
   franchise_name: string | null;
+  ambient_rgb: string | null;
 }
 
 export interface Franchise {

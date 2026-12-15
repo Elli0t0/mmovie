@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.3.4] - 2026-12-15
+
+### Added
+- Details page follows poster color (dominant color, stored, glow gradient).
+- Fetch posters backfills colors for existing titles.
+
 ## [0.3.3] - 2026-12-15
 
 ### Added (G6 Recap)
