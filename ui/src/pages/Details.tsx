@@ -136,9 +136,9 @@ export default function Details() {
       <div className={`flex gap-4 px-4 sm:gap-6 sm:px-6 ${backdrop ? "" : "pt-16"}`}>
         {poster && (
           <div
-            className={`aspect-[2/3] w-28 shrink-0 self-start overflow-hidden rounded-card bg-surface sm:w-40 ${backdrop ? "-mt-24" : ""}`}
+            className={`relative h-[168px] w-28 shrink-0 self-start overflow-hidden rounded-card bg-surface sm:h-[240px] sm:w-40 ${backdrop ? "-mt-24" : ""}`}
           >
-            <img src={poster} alt={t.title} className="h-full w-full object-cover" />
+            <img src={poster} alt={t.title} className="absolute inset-0 h-full w-full object-cover" />
           </div>
         )}
         <div className="min-w-0 flex-1 pt-4">

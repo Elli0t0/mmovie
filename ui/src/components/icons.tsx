@@ -29,6 +29,7 @@ export const SlidersIcon = base(
     <circle cx="18" cy="17" r="2" />
   </>,
 );
+export const BookIcon = base(<path d="M6 3.5h12A1.5 1.5 0 0 1 19.5 5v14.5H7A2.5 2.5 0 0 1 4.5 17V5A1.5 1.5 0 0 1 6 3.5zM4.5 17A2.5 2.5 0 0 1 7 14.5h12.5" />);
 export const PlayIcon = base(<path d="M8 5.5v13l11-6.5z" />);
 export const CheckIcon = base(<path d="m5 12.5 4.5 4.5L19 7.5" />);
 export const ChevronLeftIcon = base(<path d="m14.5 5.5-6.5 6.5 6.5 6.5" />);

@@ -1,0 +1,53 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { api, imageUrl, type WatchLogEntry } from "../api";
+import SectionHeader from "../components/SectionHeader";
+
+function Row({ e }: { e: WatchLogEntry }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => { imageUrl(e.poster_path).then(setSrc); }, [e.poster_path]);
+  const date = new Date(e.watched_at * 1000);
+  const stars = e.rating != null ? Math.round(e.rating / 2) : 0;
+  return (
+    <Link to={`/title/${e.title_id}`} className="flex items-center gap-3 border-b border-border py-2">
+      <div className="relative h-[72px] w-12 shrink-0 overflow-hidden rounded-[6px] bg-surface">
+        {src && <img src={src} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-medium">{e.title}</div>
+        <div className="text-xs text-muted">
+          {[e.season != null && e.episode != null ? `S${String(e.season).padStart(2, "0")}E${String(e.episode).padStart(2, "0")}` : null,
+            e.year].filter(Boolean).join(" · ")}
+        </div>
+        {stars > 0 && <div className="text-xs text-gold">{"★".repeat(stars)}<span className="text-muted">{"★".repeat(5 - stars)}</span></div>}
+      </div>
+      <div className="shrink-0 text-xs text-muted">
+        {date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+      </div>
+    </Link>
+  );
+}
+
+export default function Diary() {
+  const { data = [], isLoading } = useQuery({ queryKey: ["diary"], queryFn: api.listWatchLog });
+  const months = new Map<string, WatchLogEntry[]>();
+  for (const e of data) {
+    const k = new Date(e.watched_at * 1000).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    months.set(k, [...(months.get(k) ?? []), e]);
+  }
+  return (
+    <div className="ambient-cool min-h-full pb-6 pt-4">
+      <h1 className="page-title mb-4 px-4">Diary</h1>
+      {!isLoading && data.length === 0 && (
+        <p className="mt-16 text-center text-sm text-muted">Nothing watched yet — mark something watched and it lands here.</p>
+      )}
+      {[...months.entries()].map(([month, entries]) => (
+        <section key={month} className="mb-6">
+          <SectionHeader title={month} count={entries.length} />
+          <div className="px-4">{entries.map((e) => <Row key={e.id} e={e} />)}</div>
+        </section>
+      ))}
+    </div>
+  );
+}

@@ -5,21 +5,23 @@ import { useQueryClient } from "@tanstack/react-query";
 import ToastHost from "./components/ToastHost";
 import { toast } from "./components/toast";
 import { useJobs } from "./components/jobs";
-import { FolderIcon, GridIcon, HomeIcon, SlidersIcon } from "./components/icons";
+import { BookIcon, FolderIcon, GridIcon, HomeIcon, SlidersIcon } from "./components/icons";
 const Home = lazy(() => import("./pages/Home"));
 const Library = lazy(() => import("./pages/Library"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Details = lazy(() => import("./pages/Details"));
 const Collections = lazy(() => import("./pages/Collections"));
+const Diary = lazy(() => import("./pages/Diary"));
 
 const tabs = [
   { to: "/", label: "Home", Icon: HomeIcon },
   { to: "/library", label: "Library", Icon: GridIcon },
   { to: "/collections", label: "Collections", Icon: FolderIcon },
+  { to: "/diary", label: "Diary", Icon: BookIcon },
   { to: "/settings", label: "Settings", Icon: SlidersIcon },
 ];
 const linkClass = ({ isActive }: { isActive: boolean }) =>
-  `flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-panel px-2 py-2 text-xs sm:min-h-11 sm:flex-none sm:flex-row sm:justify-start sm:gap-3 sm:px-3 sm:text-sm ${
+  `flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-panel px-1 py-2 text-[11px] sm:min-h-11 sm:flex-none sm:flex-row sm:justify-start sm:gap-3 sm:px-3 sm:text-sm ${
     isActive ? "bg-surface-2 text-text" : "text-muted"}`;
 
 type Progress = { done: number; total: number };
@@ -101,6 +103,7 @@ export default function App() {
             <Route path="/library" element={<Library />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/collections" element={<Collections />} />
+            <Route path="/diary" element={<Diary />} />
             <Route path="/title/:id" element={<Details />} />
           </Routes>
           </Suspense>
