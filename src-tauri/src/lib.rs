@@ -40,6 +40,7 @@ pub fn run() {
             commands::list_titles,
             commands::list_genres,
             commands::list_franchises,
+            commands::list_watch_log,
             commands::get_settings,
             commands::set_settings,
             commands::get_details,

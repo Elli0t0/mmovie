@@ -37,6 +37,12 @@ export interface Franchise {
   next_title_id: number | null;
 }
 
+export interface WatchLogEntry {
+  id: number; title_id: number; title: string; kind: string;
+  poster_path: string | null; year: number | null; rating: number | null;
+  season: number | null; episode: number | null; watched_at: number;
+}
+
 export interface IndexStats {
   added: number;
   updated: number;
@@ -84,6 +90,7 @@ const apiBase = {
     }),
   listGenres: () => invoke<string[]>("list_genres"),
   listFranchises: () => invoke<Franchise[]>("list_franchises"),
+  listWatchLog: () => invoke<WatchLogEntry[]>("list_watch_log"),
   getSettings: () => invoke<Record<string, string>>("get_settings"),
   setSettings: (values: Record<string, string>) =>
     invoke<void>("set_settings", { values }),

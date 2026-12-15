@@ -222,14 +222,83 @@ pub fn set_user_data(
     Ok(())
 }
 
-pub fn set_file_watched(conn: &Connection, file_id: i64, watched: bool) -> Result<()> {
+/// Insert a diary row for a file (title resolved via movie/episode link).
+pub fn log_watch(conn: &Connection, file_id: i64) -> Result<()> {
     conn.execute(
-        "INSERT INTO watch_state (file_id, is_watched, progress_seconds) VALUES (?1,?2,0) \
+        "INSERT INTO watch_log (title_id, file_id) \
+         SELECT COALESCE(f.title_id, e.series_id), f.id FROM files f \
+         LEFT JOIN episodes e ON e.id = f.episode_id \
+         WHERE f.id = ?1 AND COALESCE(f.title_id, e.series_id) IS NOT NULL",
+        params![file_id],
+    )?;
+    Ok(())
+}
+
+pub fn was_watched(conn: &Connection, file_id: i64) -> bool {
+    conn.query_row(
+        "SELECT COALESCE(is_watched,0) FROM watch_state WHERE file_id = ?1",
+        params![file_id],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|v| v == 1)
+    .unwrap_or(false)
+}
+
+pub fn set_file_watched(conn: &Connection, file_id: i64, watched: bool) -> Result<()> {
+    let already = watched && was_watched(conn, file_id);
+    conn.execute(
+        "INSERT INTO watch_state (file_id, is_watched, progress_seconds, last_played_at) \
+         VALUES (?1,?2,0,unixepoch()) \
          ON CONFLICT(file_id) DO UPDATE SET is_watched=excluded.is_watched, \
+         last_played_at = unixepoch(), \
          progress_seconds = CASE WHEN excluded.is_watched=1 THEN 0 ELSE progress_seconds END",
         params![file_id, watched as i64],
     )?;
+    if watched && !already {
+        log_watch(conn, file_id)?;
+    }
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WatchLogEntry {
+    pub id: i64,
+    pub title_id: i64,
+    pub title: String,
+    pub kind: String,
+    pub poster_path: Option<String>,
+    pub year: Option<i64>,
+    pub rating: Option<f64>,
+    pub season: Option<i64>,
+    pub episode: Option<i64>,
+    pub watched_at: i64,
+}
+
+pub fn list_watch_log(conn: &Connection, limit: i64) -> Result<Vec<WatchLogEntry>> {
+    let mut stmt = conn.prepare(
+        "SELECT w.id, w.title_id, t.title, t.kind, t.poster_path, t.year, ud.rating, \
+                e.season, e.episode, w.watched_at \
+         FROM watch_log w JOIN titles t ON t.id = w.title_id \
+         LEFT JOIN user_data ud ON ud.title_id = t.id \
+         LEFT JOIN files f ON f.id = w.file_id \
+         LEFT JOIN episodes e ON e.id = f.episode_id \
+         ORDER BY w.watched_at DESC, w.id DESC LIMIT ?1",
+    )?;
+    let rows = stmt.query_map(params![limit], |r| {
+        Ok(WatchLogEntry {
+            id: r.get(0)?,
+            title_id: r.get(1)?,
+            title: r.get(2)?,
+            kind: r.get(3)?,
+            poster_path: r.get(4)?,
+            year: r.get(5)?,
+            rating: r.get(6)?,
+            season: r.get(7)?,
+            episode: r.get(8)?,
+            watched_at: r.get(9)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
 pub fn set_files_watched(conn: &mut Connection, file_ids: &[i64], watched: bool) -> Result<()> {
@@ -1065,5 +1134,31 @@ mod continue_tests {
         )
         .unwrap();
         assert_eq!(names(&over), vec!["Long"]);
+    }
+    #[test]
+    fn watch_log_inserted_once_on_mark() {
+        let (conn, lib) = list_setup();
+        let done = add_movie(&conn, lib, "Done", "matched");
+        let fid: i64 = conn
+            .query_row("SELECT id FROM files WHERE title_id=?1", [done], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        set_file_watched(&conn, fid, true).unwrap();
+        set_file_watched(&conn, fid, true).unwrap();
+        let log = list_watch_log(&conn, 10).unwrap();
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].title, "Done");
+        let lp: Option<i64> = conn
+            .query_row(
+                "SELECT last_played_at FROM watch_state WHERE file_id=?1",
+                [fid],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(lp.is_some());
+        set_file_watched(&conn, fid, false).unwrap();
+        set_file_watched(&conn, fid, true).unwrap();
+        assert_eq!(list_watch_log(&conn, 10).unwrap().len(), 2);
     }
 }

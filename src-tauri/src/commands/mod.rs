@@ -119,6 +119,11 @@ pub fn list_franchises(
 }
 
 #[tauri::command]
+pub fn list_watch_log(state: State<'_, AppState>) -> Result<Vec<queries::WatchLogEntry>, String> {
+    queries::list_watch_log(&state.lock_db(), 1000).map_err(err)
+}
+
+#[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Result<HashMap<String, String>, String> {
     let conn = state.lock_db();
     let mut stmt = conn
