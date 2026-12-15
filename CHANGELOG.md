@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.3.9] - 2026-12-15
+
+### Fixed
+- Arch build link error (aws-lc removed, ring provider).
+- One-line install script.
+
 ## [0.3.8] - 2026-12-15
 
 ### Fixed
