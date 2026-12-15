@@ -89,6 +89,7 @@ pub fn list_titles(
     favorite: Option<bool>,
     runtime_min: Option<i64>,
     runtime_max: Option<i64>,
+    include_hidden: Option<bool>,
 ) -> Result<Vec<TitleCard>, String> {
     let params = queries::ListTitlesParams {
         kind,
@@ -105,8 +106,23 @@ pub fn list_titles(
         favorite,
         runtime_min,
         runtime_max,
+        include_hidden: include_hidden.unwrap_or(false),
     };
     queries::list_titles(&state.lock_db(), &params).map_err(err)
+}
+
+#[tauri::command]
+pub fn set_title_hidden(
+    state: State<'_, AppState>,
+    title_id: i64,
+    hidden: bool,
+) -> Result<(), String> {
+    queries::set_title_hidden(&state.lock_db(), title_id, hidden).map_err(err)
+}
+
+#[tauri::command]
+pub fn list_hidden_titles(state: State<'_, AppState>) -> Result<Vec<TitleCard>, String> {
+    queries::list_hidden_titles(&state.lock_db()).map_err(err)
 }
 
 #[tauri::command]
@@ -476,10 +492,31 @@ fn spawn_enrich(app: AppHandle, state: &AppState, retry: bool) {
         if let Err(e) = backfill_ambient_local(&db, &images) {
             eprintln!("mmovie: ambient backfill failed: {e}");
         }
+        {
+            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+            match queries::repair_missing_years(&conn) {
+                Ok((filled, _)) if filled > 0 => {
+                    eprintln!("mmovie: years filled from release_date for {filled} titles")
+                }
+                Ok(_) => {}
+                Err(e) => eprintln!("mmovie: year repair failed: {e}"),
+            }
+        }
         let mut summary = EnrichSummary::default();
         if let Some(token) = token.filter(|t| !t.is_empty()) {
             match Tmdb::new(&token, &lang, proxy.as_deref()) {
                 Ok(tmdb) => {
+                    // One-shot apostrophe-fix rematch (flag in settings).
+                    {
+                        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                        match queries::rematch_v2_once(&conn) {
+                            Ok(n) if n > 0 => {
+                                eprintln!("mmovie: rematch_v2 retrying {n} titles")
+                            }
+                            Ok(_) => {}
+                            Err(e) => eprintln!("mmovie: rematch_v2 failed: {e}"),
+                        }
+                    }
                     let app2 = app.clone();
                     match enrich_pending(&db, &tmdb, &images, move |done, total| {
                         let _ = app2.emit("metadata-progress", ProgressPayload { done, total });

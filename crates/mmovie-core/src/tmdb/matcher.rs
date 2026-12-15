@@ -6,6 +6,7 @@ pub fn normalize(title: &str) -> String {
     let cleaned: String = title
         .to_lowercase()
         .chars()
+        .filter(|c| !matches!(c, '\'' | '\u{2019}' | '\u{2018}' | '`'))
         .map(|c| if c.is_alphanumeric() { c } else { ' ' })
         .collect();
     let words: Vec<&str> = cleaned.split_whitespace().collect();
@@ -64,6 +65,12 @@ pub fn pick_best<'a>(
         hits.iter().map(|h| (score(h, title, year), h)).collect();
     scored.sort_by_key(|(s, _)| std::cmp::Reverse(*s));
     let (best, hit) = *scored.first()?;
+    // No year to disambiguate: an obscure pre-1960 hit is almost
+    // certainly a wrong auto-match (personal videos); leave unmatched.
+    if year.is_none() && hit.year().is_some_and(|y| y < 1960) && hit.popularity.unwrap_or(0.0) < 3.0
+    {
+        return None;
+    }
     let second = scored.get(1).map(|(s, _)| *s).unwrap_or(0);
     if best >= 90 || (best >= 60 && (scored.len() == 1 || best as f64 >= second as f64 * 1.5)) {
         Some(hit)
@@ -90,7 +97,33 @@ mod tests {
     #[test]
     fn normalize_strips_article_and_punct() {
         assert_eq!(normalize("The Dark Knight!"), "dark knight");
-        assert_eq!(normalize("Ocean's Eleven"), "ocean s eleven");
+        assert_eq!(normalize("Ocean's Eleven"), "oceans eleven");
+    }
+
+    #[test]
+    fn clarksons_farm_apostrophe() {
+        let hits = vec![hit(1, "Clarkson's Farm", "2021-06-11", 60.0)];
+        assert_eq!(pick_best(&hits, "Clarksons Farm", None).unwrap().id, 1);
+        assert_eq!(
+            pick_best(&hits, "Clarkson's Farm", Some(2021)).unwrap().id,
+            1
+        );
+    }
+
+    #[test]
+    fn no_year_obscure_old_hit_rejected() {
+        let hits = vec![hit(1, "How Ned Got the Raise", "1912-01-01", 0.2)];
+        assert!(pick_best(&hits, "How Ned Got the Raise", None).is_none());
+        let hits = vec![hit(2, "Metropolis", "1927-01-10", 20.0)];
+        assert_eq!(pick_best(&hits, "Metropolis", None).unwrap().id, 2);
+        // With a year the same old hit is allowed.
+        let hits = vec![hit(1, "How Ned Got the Raise", "1912-01-01", 0.2)];
+        assert_eq!(
+            pick_best(&hits, "How Ned Got the Raise", Some(1912))
+                .unwrap()
+                .id,
+            1
+        );
     }
 
     #[test]

@@ -75,6 +75,11 @@ export default function App() {
         const { done, total } = e.payload;
         // done === total (incl. empty scan) means scanning finished.
         setJob(total > 0 && done >= total ? null : { label: "Scanning", done, total });
+        if (done >= total) {
+          qc.invalidateQueries({ queryKey: ["titles"] });
+          qc.invalidateQueries({ queryKey: ["home"] });
+          qc.invalidateQueries({ queryKey: ["details"] });
+        }
       }),
       listen<Progress>("metadata-progress", (e) => {
         const { done, total } = e.payload;

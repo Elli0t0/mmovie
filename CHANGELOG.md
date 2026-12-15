@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.4.1] - 2026-12-16
+
+### Fixed (Step 6 Phase 3)
+- Apostrophe matching, hide junk titles, safer auto-match, missing years repair.
+
 ## [0.4.0] - 2026-12-15
 
 ### Changed (Step 6 Phase 2)

@@ -46,6 +46,14 @@ pub fn run() {
                 let images_dir = state.images_dir.clone();
                 std::thread::spawn(move || {
                     let images = mmovie_core::images::ImageCache::new(images_dir);
+                    {
+                        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Err(e) =
+                            mmovie_core::db::queries::repair_missing_years(&conn)
+                        {
+                            eprintln!("mmovie: year repair failed: {e}");
+                        }
+                    }
                     match mmovie_core::metadata::backfill_ambient_local(&db, &images) {
                         Ok(n) if n > 0 => eprintln!("mmovie: ambient colors filled for {n} titles"),
                         Ok(_) => {}
@@ -62,6 +70,8 @@ pub fn run() {
             commands::scan_library,
             commands::scan_library_entries,
             commands::list_titles,
+            commands::set_title_hidden,
+            commands::list_hidden_titles,
             commands::home_feed,
             commands::list_genres,
             commands::list_franchises,

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { api } from "../api";
 import PosterCard from "../components/PosterCard";
 import Sheet from "../components/Sheet";
 import AmbientLayer from "../components/AmbientLayer";
 import EmptyState from "../components/EmptyState";
+import { toast } from "../components/toast";
 
 const GAP = 16;
 const META_H = 52;
@@ -28,6 +29,18 @@ const pillClass = (active: boolean) => `pill shrink-0 ${active ? "pill-active" :
 const DECADES = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
 
 export default function Library() {
+  const qc = useQueryClient();
+  const hideTitle = (id: number) =>
+    api.setTitleHidden(id, true).then(
+      () => {
+        qc.invalidateQueries({ queryKey: ["titles"] });
+        qc.invalidateQueries({ queryKey: ["home"] });
+        qc.invalidateQueries({ queryKey: ["details"] });
+        qc.invalidateQueries({ queryKey: ["hidden"] });
+        toast.success("Hidden — restore in Settings → Data");
+      },
+      (e) => toast.error(`Hide failed: ${e}`),
+    );
   const [sp, setSp] = useSearchParams();
   const patch = useCallback(
     (changes: Record<string, string>) =>
@@ -321,7 +334,7 @@ export default function Library() {
               {items
                 .slice(row.index * cols, row.index * cols + cols)
                 .map((t) => (
-                  <PosterCard key={t.id} title={t} />
+                  <PosterCard key={t.id} title={t} onHide={unmatched ? hideTitle : undefined} />
                 ))}
             </div>
           ))}

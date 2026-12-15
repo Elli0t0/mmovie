@@ -6,7 +6,7 @@ import type { TitleCard } from "../api";
 const unmatchedOf = (t: TitleCard) => t.match_status === "pending" || t.match_status === "not_found";
 
 /** Poster-first card, fixed 52px meta for the virtual grid (2.3). */
-export default memo(function PosterCard({ title: t }: { title: TitleCard }) {
+export default memo(function PosterCard({ title: t, onHide }: { title: TitleCard; onHide?: (id: number) => void }) {
   const src = imageSrc(t.poster_path);
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
   const rating = t.imdb_rating && t.imdb_rating > 0 ? t.imdb_rating : t.tmdb_rating;
@@ -25,6 +25,13 @@ export default memo(function PosterCard({ title: t }: { title: TitleCard }) {
           </div>
         )}
         {rating ? <span className="rating-chip">★ {rating.toFixed(1)}</span> : null}
+        {onHide && (
+          <button type="button" aria-label={`Hide ${t.title}`} title="Hide"
+            className="absolute bottom-1.5 right-1.5 grid size-8 place-items-center rounded-full bg-black/70 text-sm text-white"
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onHide(t.id); }}>
+            ⋯
+          </button>
+        )}
       </div>
       <div className="poster-meta">
         <div className="poster-title">{t.title}</div>

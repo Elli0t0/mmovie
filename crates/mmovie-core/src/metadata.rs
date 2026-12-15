@@ -40,7 +40,7 @@ struct Pending {
 fn pending_titles(conn: &Connection) -> Result<Vec<Pending>> {
     let mut stmt = conn.prepare(
         "SELECT id, kind, COALESCE(parsed_title, title), year FROM titles \
-         WHERE match_status = 'pending' ORDER BY id",
+         WHERE match_status = 'pending' AND hidden = 0 ORDER BY id",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(Pending {
@@ -523,8 +523,8 @@ struct RepairCandidate {
 fn repair_candidates(conn: &Connection, limit: i64) -> Result<Vec<RepairCandidate>> {
     let mut stmt = conn.prepare(
         "SELECT id, kind, tmdb_id FROM titles \
-         WHERE match_status IN ('matched', 'manual') AND tmdb_id IS NOT NULL \
-           AND (poster_path IS NULL OR ambient_rgb IS NULL OR imdb_id IS NULL \
+         WHERE match_status IN ('matched', 'manual') AND tmdb_id IS NOT NULL AND hidden = 0 \
+           AND (poster_path IS NULL OR ambient_rgb IS NULL OR imdb_id IS NULL OR year IS NULL \
                 OR (cast_json LIKE '%\"profile_path\":\"/%' \
                     AND cast_json NOT LIKE '%\"profile\":\"cast/%')) \
          ORDER BY id LIMIT ?1",
@@ -663,13 +663,14 @@ pub async fn repair_missing_posters(
     };
     let mut summary = EnrichSummary::default();
     for c in candidates {
-        let (poster_path, backdrop_path, cast, imdb_id) = if c.kind == "series" {
+        let (poster_path, backdrop_path, cast, imdb_id, release_date) = if c.kind == "series" {
             match tmdb.tv_details(c.tmdb_id).await {
                 Ok(d) => (
                     d.poster_path,
                     d.backdrop_path,
                     d.credits.cast,
                     clean_imdb(&d.external_ids.as_ref().and_then(|e| e.imdb_id.clone())),
+                    d.first_air_date.clone(),
                 ),
                 Err(e) => {
                     eprintln!("mmovie: repair tv details failed ({}): {e}", c.id);
@@ -684,6 +685,7 @@ pub async fn repair_missing_posters(
                     d.backdrop_path,
                     d.credits.cast,
                     clean_imdb(&d.imdb_id),
+                    d.release_date.clone(),
                 ),
                 Err(e) => {
                     eprintln!("mmovie: repair movie details failed ({}): {e}", c.id);
@@ -713,7 +715,9 @@ pub async fn repair_missing_posters(
              imdb_rating = CASE WHEN ?5 IS NOT NULL AND ?5 <> '' AND ?5 IS NOT imdb_id \
                                 THEN NULL ELSE imdb_rating END, \
              imdb_id = CASE WHEN ?5 IS NOT NULL AND ?5 <> '' THEN ?5 \
-                            WHEN imdb_id IS NULL THEN ?5 ELSE imdb_id END \
+                            WHEN imdb_id IS NULL THEN ?5 ELSE imdb_id END, \
+             release_date = COALESCE(release_date, ?8), \
+             year = COALESCE(year, CAST(substr(?8, 1, 4) AS INTEGER)) \
              WHERE id = ?7",
             params![
                 poster,
@@ -722,7 +726,8 @@ pub async fn repair_missing_posters(
                 ambient,
                 imdb_id,
                 has_cast_photo,
-                c.id
+                c.id,
+                release_date.filter(|d| d.len() >= 4)
             ],
         )?;
         if poster.is_some() || has_cast_photo {
@@ -978,8 +983,8 @@ mod tests {
             .unwrap();
         }
         conn.execute(
-            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, imdb_id) \
-             VALUES ('movie', 'HasPoster', 999, 'matched', 'posters/a.jpg', '#112233', 'tt0000999')",
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, imdb_id, year) \
+             VALUES ('movie', 'HasPoster', 999, 'matched', 'posters/a.jpg', '#112233', 'tt0000999', 2020)",
             [],
         )
         .unwrap();
@@ -991,17 +996,17 @@ mod tests {
         assert_eq!(repair_candidates(&conn, 50).unwrap().len(), 50);
         // Poster present but cast photos not downloaded yet -> candidate.
         conn.execute(
-            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, cast_json, imdb_id) \
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, cast_json, imdb_id, year) \
              VALUES ('movie', 'CastMissing', 1000, 'matched', 'posters/b.jpg', '#112233', \
-                     '[{\"name\":\"A\",\"profile_path\":\"/a.jpg\",\"profile\":null}]', 'tt0001000')",
+                     '[{\"name\":\"A\",\"profile_path\":\"/a.jpg\",\"profile\":null}]', 'tt0001000', 2020)",
             [],
         )
         .unwrap();
         // Poster + local cast photo -> not a candidate.
         conn.execute(
-            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, cast_json, imdb_id) \
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, cast_json, imdb_id, year) \
              VALUES ('movie', 'CastDone', 1001, 'matched', 'posters/c.jpg', '#112233', \
-                     '[{\"name\":\"A\",\"profile_path\":\"/a.jpg\",\"profile\":\"cast/a.jpg\"}]', 'tt0001001')",
+                     '[{\"name\":\"A\",\"profile_path\":\"/a.jpg\",\"profile\":\"cast/a.jpg\"}]', 'tt0001001', 2020)",
             [],
         )
         .unwrap();
@@ -1035,8 +1040,8 @@ mod tests {
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, imdb_id) \
-             VALUES ('movie', 'ImdbNone', 1004, 'matched', 'posters/f.jpg', '#112233', '')",
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, imdb_id, year) \
+             VALUES ('movie', 'ImdbNone', 1004, 'matched', 'posters/f.jpg', '#112233', '', 2020)",
             [],
         )
         .unwrap();
@@ -1047,6 +1052,19 @@ mod tests {
             .collect();
         assert!(ids.contains(&1003));
         assert!(!ids.contains(&1004));
+        // Everything present but year missing -> candidate (V10 refresh).
+        conn.execute(
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, imdb_id) \
+             VALUES ('series', 'YearMissing', 1005, 'matched', 'posters/g.jpg', '#112233', 'tt0001005')",
+            [],
+        )
+        .unwrap();
+        let ids: Vec<i64> = repair_candidates(&conn, 100)
+            .unwrap()
+            .iter()
+            .map(|c| c.tmdb_id)
+            .collect();
+        assert!(ids.contains(&1005));
     }
 
     #[test]
