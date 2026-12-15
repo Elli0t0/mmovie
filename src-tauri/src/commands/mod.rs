@@ -5,7 +5,7 @@ use mmovie_core::images::ImageCache;
 use mmovie_core::indexer::{index_files, IndexStats};
 use mmovie_core::metadata::{
     backfill_ambient_local, backfill_backdrop_thumbs, backfill_imdb, enrich_pending,
-    repair_missing_posters, EnrichSummary,
+    metadata_repair_candidates, repair_missing_posters, repair_years_network, EnrichSummary,
 };
 use mmovie_core::scanner::{FileSource, FsSource};
 use mmovie_core::{settings, tmdb::Tmdb};
@@ -67,7 +67,7 @@ pub async fn scan_library(
         },
     );
 
-    spawn_enrich(app, &state, false);
+    spawn_enrich(app, &state, EnrichMode::Pending);
     Ok(stats)
 }
 
@@ -328,7 +328,7 @@ pub async fn fix_match(
         .await
         .map_err(err)?;
     // Pick up the IMDb rating (and ambient color) for the new match.
-    spawn_enrich(app, &state, false);
+    spawn_enrich(app, &state, EnrichMode::Pending);
     Ok(())
 }
 
@@ -430,7 +430,7 @@ pub async fn scan_library_entries(
             total: files.len(),
         },
     );
-    spawn_enrich(app, &state, false);
+    spawn_enrich(app, &state, EnrichMode::Pending);
     Ok(stats)
 }
 
@@ -470,7 +470,23 @@ pub fn reorder_collection(
     queries::reorder_collection(&state.lock_db(), id, &title_ids).map_err(err)
 }
 
-fn spawn_enrich(app: AppHandle, state: &AppState, retry: bool) {
+#[derive(Clone, Copy, PartialEq)]
+enum EnrichMode {
+    /// Pending titles only (scan / retry one).
+    Pending,
+    /// Pending + one repair round (Fetch posters).
+    Fetch,
+    /// Repair rounds until no candidates remain (Diagnostics, A6).
+    Refresh,
+    /// Cheap year pass + one heavy round at startup (A6).
+    Startup,
+}
+
+pub fn spawn_startup_repair(app: AppHandle, state: &AppState) {
+    spawn_enrich(app, state, EnrichMode::Startup);
+}
+
+fn spawn_enrich(app: AppHandle, state: &AppState, mode: EnrichMode) {
     let (token, lang, proxy, omdb_key) = {
         let conn = state.lock_db();
         (
@@ -517,22 +533,78 @@ fn spawn_enrich(app: AppHandle, state: &AppState, retry: bool) {
                             Err(e) => eprintln!("mmovie: rematch_v2 failed: {e}"),
                         }
                     }
-                    let app2 = app.clone();
-                    match enrich_pending(&db, &tmdb, &images, move |done, total| {
-                        let _ = app2.emit("metadata-progress", ProgressPayload { done, total });
-                    })
-                    .await
-                    {
-                        Ok(s) => summary.merge(s),
-                        Err(e) => {
-                            let _ = app.emit("playback-error", format!("Metadata: {e}"));
-                        }
-                    }
-                    if retry {
-                        match repair_missing_posters(&db, &tmdb, &images).await {
-                            Ok(repair) => summary.merge(repair),
+                    if mode != EnrichMode::Startup {
+                        let app2 = app.clone();
+                        match enrich_pending(&db, &tmdb, &images, move |done, total| {
+                            let _ = app2.emit("metadata-progress", ProgressPayload { done, total });
+                        })
+                        .await
+                        {
+                            Ok(s) => summary.merge(s),
                             Err(e) => {
                                 let _ = app.emit("playback-error", format!("Metadata: {e}"));
+                            }
+                        }
+                    }
+                    if mode != EnrichMode::Pending {
+                        // Cheap uncapped year pass first, then the capped
+                        // heavy poster/cast pass; Refresh loops until no
+                        // candidates remain or a round makes no progress.
+                        let tmdb = std::sync::Arc::new(tmdb);
+                        let initial = {
+                            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                            metadata_repair_candidates(&conn).unwrap_or(0)
+                        };
+                        let mut done = 0usize;
+                        loop {
+                            let before = {
+                                let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                                metadata_repair_candidates(&conn).unwrap_or(0)
+                            };
+                            if before == 0 {
+                                break;
+                            }
+                            match repair_years_network(&db, tmdb.clone()).await {
+                                Ok((repaired, failed)) => {
+                                    summary.matched += repaired;
+                                    summary.failed += failed;
+                                }
+                                Err(e) => {
+                                    let _ = app.emit("playback-error", format!("Metadata: {e}"));
+                                    break;
+                                }
+                            }
+                            match repair_missing_posters(&db, &tmdb, &images).await {
+                                Ok(repair) => summary.merge(repair),
+                                Err(e) => {
+                                    let _ = app.emit("playback-error", format!("Metadata: {e}"));
+                                    break;
+                                }
+                            }
+                            let after = {
+                                let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                                metadata_repair_candidates(&conn).unwrap_or(0)
+                            };
+                            done += before.saturating_sub(after);
+                            let _ = app.emit(
+                                "metadata-progress",
+                                ProgressPayload {
+                                    done,
+                                    total: initial,
+                                },
+                            );
+                            if mode != EnrichMode::Refresh || after == 0 || after >= before {
+                                break;
+                            }
+                        }
+                        // Cumulative summary for Diagnostics (the year
+                        // pass records its own round; this is the total).
+                        if initial > 0 {
+                            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Err(e) =
+                                queries::record_repair(&conn, summary.matched, summary.failed)
+                            {
+                                eprintln!("mmovie: record repair failed: {e}");
                             }
                         }
                     }
@@ -579,7 +651,21 @@ pub fn fetch_metadata(app: AppHandle, state: State<'_, AppState>) -> Result<(), 
         )
         .map_err(err)?;
     }
-    spawn_enrich(app, &state, true);
+    spawn_enrich(app, &state, EnrichMode::Fetch);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn library_health(state: State<'_, AppState>) -> Result<queries::LibraryHealth, String> {
+    queries::library_health(&state.lock_db()).map_err(err)
+}
+
+/// Diagnostics "Refresh metadata now" (A6): repair rounds in the
+/// background until no candidates remain; progress via
+/// metadata-progress / metadata-done events.
+#[tauri::command]
+pub fn refresh_metadata(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    spawn_enrich(app, &state, EnrichMode::Refresh);
     Ok(())
 }
 
@@ -597,7 +683,7 @@ pub fn retry_match(
         )
         .map_err(err)?;
     }
-    spawn_enrich(app, &state, false);
+    spawn_enrich(app, &state, EnrichMode::Pending);
     Ok(())
 }
 

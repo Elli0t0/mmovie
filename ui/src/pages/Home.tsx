@@ -120,7 +120,9 @@ function Hero({ picks, cont }: { picks: TitleCard[]; cont: ContinueItem[] }) {
     <section className="relative h-[clamp(380px,56dvh,640px)] overflow-hidden" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       {backdrop && <img src={backdrop} alt="" decoding="async" className="absolute inset-0 h-full w-full object-cover object-[center_20%]" />}
       <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/70 to-transparent" />
-      {pick.tmdb_rating != null && <div className="absolute right-4 top-4"><ScoreRing value={pick.tmdb_rating} /></div>}
+      {pick.tmdb_rating != null && !(pick.imdb_rating != null && pick.imdb_rating > 0) && (
+        <div className="absolute right-4 top-4"><ScoreRing value={pick.tmdb_rating} /></div>
+      )}
       <div className="container-page gutter absolute inset-x-0 bottom-0 space-y-3 pb-4">
         <div className="flex items-end gap-3">
           {poster && <img src={poster} alt="" decoding="async" className="hidden aspect-[2/3] w-16 shrink-0 rounded-card border border-border object-cover min-[380px]:block" />}
@@ -132,10 +134,14 @@ function Hero({ picks, cont }: { picks: TitleCard[]; cont: ContinueItem[] }) {
         </div>
         {details.data?.title.overview && <p className="t-body line-clamp-2 max-w-2xl text-muted">{details.data.title.overview}</p>}
         <div className="flex flex-wrap gap-2">{genresOf(details.data?.title.genres).slice(0, 3).map((g) => <span key={g} className="rounded-full border border-border px-3 py-1 text-xs">{g}</span>)}</div>
-        <div className="flex gap-2">
-          <button onClick={onPlay} className="btn-primary w-full sm:w-auto sm:min-w-[160px]">▶ Play</button>
-          <Link to={`/title/${pick.id}`} className="btn-ghost flex-1 sm:flex-none">Details</Link>
-          <button onClick={() => setListOpen(true)} className="btn-ghost flex-1 sm:flex-none">{details.data?.watchlist ? "✓ Watchlist" : "+ Watchlist"}</button>
+        <div className="flex items-center gap-2">
+          <button onClick={onPlay} className="btn-primary flex-1 sm:flex-none sm:min-w-[160px]">▶ Play</button>
+          <Link to={`/title/${pick.id}`} className="btn-ghost whitespace-nowrap">Details</Link>
+          <button onClick={() => setListOpen(true)} aria-label="Watchlist"
+            className="btn-ghost size-11 shrink-0 !px-0 sm:w-auto sm:!px-4">
+            <span className="sm:hidden">{details.data?.watchlist ? "✓" : "+"}</span>
+            <span className="hidden whitespace-nowrap sm:inline">{details.data?.watchlist ? "✓ Watchlist" : "+ Watchlist"}</span>
+          </button>
         </div>
         {picks.length > 1 && <div className="flex justify-center gap-1.5">{picks.map((p, i) => (
           <button key={p.id} aria-label={`Slide ${i + 1}`} onClick={() => setIdx(i)} className={`h-2 w-6 rounded ${i === cur ? "bg-text" : "bg-surface-2"}`} />

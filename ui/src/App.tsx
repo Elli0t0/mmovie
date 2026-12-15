@@ -50,6 +50,7 @@ export default function App() {
         qc.invalidateQueries({ queryKey: ["details"] });
         qc.invalidateQueries({ queryKey: ["continue"] });
         qc.invalidateQueries({ queryKey: ["stats"] });
+        qc.invalidateQueries({ queryKey: ["health"] });
         const s = e.payload;
         // All-zero summary also fires after an error (already toasted via
         // playback-error); don't add a misleading "Matched 0".
@@ -94,7 +95,7 @@ export default function App() {
   return (
     <HashRouter>
       <div className="app-shell flex h-screen bg-bg text-text">
-        <nav className="app-nav relative z-10 w-[232px] shrink-0 space-y-1 border-r border-border bg-bg p-4">
+        <nav className="app-nav relative z-10 flex shrink-0 items-stretch gap-0.5 bg-bg sm:w-[232px] sm:flex-col sm:gap-1 sm:border-r sm:border-border sm:p-4">
           <div className="mb-6 px-3 text-lg font-semibold">mmovie</div>
           {tabs.map(({ to, label, Icon }) => (
             <NavLink key={to} to={to} end={to === "/"} className={linkClass}>
@@ -103,7 +104,7 @@ export default function App() {
             </NavLink>
           ))}
         </nav>
-        <main className="relative z-0 min-w-0 flex-1 overflow-y-auto">
+        <main className="relative min-w-0 flex-1 overflow-y-auto">
           {job && (
             <div className="sticky top-0 z-30 h-0.5 bg-surface-2" role="progressbar"
               aria-label={job.label} aria-valuemin={0} aria-valuemax={job.total || undefined}

@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.4.2] - 2026-12-16
+
+### Fixed (Step 7 Phase A)
+- Sheets above nav, Details top bar, Settings dirty save bar, nav alignment.
+- Library 3 columns on phones, one rating, Diagnostics + year repair.
+
 ## [0.4.1] - 2026-12-16
 
 ### Fixed (Step 6 Phase 3)

@@ -4,11 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { imageSrc } from "../api/images";
 import AmbientLayer from "../components/AmbientLayer";
-import ScoreRing from "../components/ScoreRing";
 import { toast } from "../components/toast";
 import { usePlayer } from "../hooks/usePlayer";
 import ActionRow from "./details/ActionRow";
-import BackButton from "./details/BackButton";
+import TopBar, { useScrolledPast } from "./details/TopBar";
 import { Cast, CollectionsCard, Episodes, FixMatch, ListSheet, Notes, Overview } from "./details/Sections";
 import TitleBlock from "./details/TitleBlock";
 import { ambientPalette, parseJson } from "./details/palette";
@@ -21,6 +20,7 @@ export default function Details() {
   const { data } = useQuery({ queryKey: ["details", titleId], queryFn: () => api.getDetails(titleId) });
   const collections = useQuery({ queryKey: ["collections"], queryFn: api.listCollections });
   const [listOpen, setListOpen] = useState(false);
+  const [sentinel, solid] = useScrolledPast();
   const backdrop = imageSrc(data?.title.backdrop_path);
   const poster = imageSrc(data?.title.poster_path);
 
@@ -48,7 +48,7 @@ export default function Details() {
   if (!data)
     return (
       <div className="relative min-h-full">
-        <BackButton />
+        <TopBar title="" solid />
         <p className="gutter pt-16 text-muted">Loading…</p>
       </div>
     );
@@ -60,16 +60,12 @@ export default function Details() {
     <div className="relative min-h-full">
       <AmbientLayer backgroundImage={pal.page} />
       <div className="relative">
-        <BackButton />
+        <TopBar title={t.title} solid={solid || !backdrop} />
         {backdrop && (
           <div className="relative h-[38dvh] min-h-[240px] overflow-hidden bg-surface lg:h-[46dvh]">
             <img src={backdrop} alt="" decoding="async" className="absolute inset-0 h-full w-full object-cover object-[center_20%]" />
             <div className="absolute inset-0" style={{ backgroundImage: pal.heroFade }} />
-            {t.tmdb_rating != null && (
-              <div className="absolute right-4 top-3 rounded-full bg-black/50 p-1">
-                <ScoreRing value={t.tmdb_rating} />
-              </div>
-            )}
+            <div ref={sentinel} className="absolute top-[60%] h-px w-px" aria-hidden />
           </div>
         )}
         <div className={`container-page gutter grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-10 ${backdrop ? "" : "pt-16"}`}>
