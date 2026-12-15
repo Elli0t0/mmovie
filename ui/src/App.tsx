@@ -25,7 +25,7 @@ const tabs = [
 ];
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   `flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-panel px-1 py-2 text-[11px] sm:min-h-11 sm:flex-none sm:flex-row sm:justify-start sm:gap-3 sm:px-3 sm:text-sm ${
-    isActive ? "bg-surface-2 text-text" : "text-muted"}`;
+    isActive ? "bg-surface-2 text-text shadow-[inset_0_3px_0_var(--color-accent)] sm:shadow-[inset_3px_0_0_var(--color-accent)]" : "text-muted"}`;
 
 type Progress = { done: number; total: number };
 type EnrichSummary = { matched: number; not_found: number; failed: number; images_failed: number };
@@ -89,16 +89,16 @@ export default function App() {
   return (
     <HashRouter>
       <div className="app-shell flex h-screen bg-bg text-text">
-        <nav className="app-nav w-48 shrink-0 space-y-1 border-r border-border p-4">
+        <nav className="app-nav relative z-10 w-[232px] shrink-0 space-y-1 border-r border-border bg-bg p-4">
           <div className="mb-6 px-3 text-lg font-semibold">mmovie</div>
           {tabs.map(({ to, label, Icon }) => (
             <NavLink key={to} to={to} end={to === "/"} className={linkClass}>
-              <Icon className="size-5" />
+              <span className="grid size-6 shrink-0 place-items-center"><Icon className="size-6" /></span>
               {label}
             </NavLink>
           ))}
         </nav>
-        <main className="relative min-w-0 flex-1 overflow-y-auto">
+        <main className="relative z-0 min-w-0 flex-1 overflow-y-auto">
           {job && (
             <div className="sticky top-0 z-30 h-0.5 bg-surface-2" role="progressbar"
               aria-label={job.label} aria-valuemin={0} aria-valuemax={job.total || undefined}

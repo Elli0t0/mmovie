@@ -4,6 +4,7 @@ import { api, type WatchLogEntry } from "../api";
 import { imageSrc } from "../api/images";
 import AmbientLayer from "../components/AmbientLayer";
 import SectionHeader from "../components/SectionHeader";
+import EmptyState from "../components/EmptyState";
 
 function Row({ e }: { e: WatchLogEntry }) {
   const src = imageSrc(e.poster_path);
@@ -37,18 +38,18 @@ export default function Diary() {
     months.set(k, [...(months.get(k) ?? []), e]);
   }
   return (
-    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="relative pb-6 pt-4">
-      <div className="mb-4 flex items-baseline justify-between px-4">
+    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="container-page relative pb-6 pt-4">
+      <div className="gutter mb-4 flex items-baseline justify-between">
         <h1 className="page-title">Diary</h1>
         <Link to="/recap" className="text-sm text-accent">Recap</Link>
       </div>
       {!isLoading && data.length === 0 && (
-        <p className="mt-16 text-center text-sm text-muted">Nothing watched yet — mark something watched and it lands here.</p>
+        <EmptyState title="Nothing watched yet" body="Mark something watched and it lands here." />
       )}
       {[...months.entries()].map(([month, entries]) => (
         <section key={month} className="mb-6">
           <SectionHeader title={month} count={entries.length} />
-          <div className="px-4">{entries.map((e) => <Row key={e.id} e={e} />)}</div>
+          <div className="gutter">{entries.map((e) => <Row key={e.id} e={e} />)}</div>
         </section>
       ))}
     </div>

@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ImportedEntry } from "../api";
 import PosterCard from "../components/PosterCard";
 import SectionHeader from "../components/SectionHeader";
+import EmptyState from "../components/EmptyState";
 import { toast } from "../components/toast";
 
 function ImportedCard({ e, onRemove }: { e: ImportedEntry; onRemove: (id: number) => void }) {
@@ -74,12 +75,12 @@ export default function Watchlist() {
       .catch((e) => toast.error(String(e)));
 
   return (
-    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="relative pb-6 pt-4">
-      <div className="mb-4 flex items-baseline justify-between px-4">
+    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="container-page relative pb-6 pt-4">
+      <div className="gutter mb-4 flex items-baseline justify-between">
         <h1 className="page-title">Watchlist</h1>
         <Link to="/collections" className="text-sm text-accent">Collections</Link>
       </div>
-      <div className="mb-6 px-4">
+      <div className="gutter mb-6">
         <button
           onClick={() => fileRef.current?.click()}
           disabled={busy}
@@ -101,14 +102,12 @@ export default function Watchlist() {
         </p>
       </div>
       {empty && (
-        <p className="px-4 pt-10 text-center text-sm text-muted">
-          Nothing here yet — tap + Watchlist on a title, or import your Letterboxd watchlist.
-        </p>
+<EmptyState title="Nothing here yet" body="Tap + Watchlist on a title, or import your Letterboxd watchlist." />
       )}
       {(watchlist.data?.length ?? 0) > 0 && (
         <section className="mb-6">
           <SectionHeader title="In your library" count={watchlist.data!.length} />
-          <div className="grid grid-cols-3 gap-2 px-4 sm:grid-cols-4 lg:grid-cols-6">
+          <div className="gutter grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
             {watchlist.data!.map((t) => <PosterCard key={t.id} title={t} />)}
           </div>
         </section>
@@ -116,7 +115,7 @@ export default function Watchlist() {
       {missing.length > 0 && (
         <section className="mb-6">
           <SectionHeader title="Not in library" count={missing.length} />
-          <div className="grid grid-cols-3 gap-2 px-4 sm:grid-cols-4 lg:grid-cols-6">
+          <div className="gutter grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
             {missing.map((e) => <ImportedCard key={e.id} e={e} onRemove={remove} />)}
           </div>
         </section>
@@ -124,7 +123,7 @@ export default function Watchlist() {
       {owned.length > 0 && (
         <section className="mb-6">
           <SectionHeader title="From Letterboxd · owned" count={owned.length} />
-          <div className="grid grid-cols-3 gap-2 px-4 sm:grid-cols-4 lg:grid-cols-6">
+          <div className="gutter grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
             {owned.map((e) => <ImportedCard key={e.id} e={e} onRemove={remove} />)}
           </div>
         </section>

@@ -1,61 +1,34 @@
 import { memo, useState } from "react";
 import { Link } from "react-router-dom";
-import type { TitleCard } from "../api";
 import { imageSrc } from "../api/images";
+import type { TitleCard } from "../api";
 
-function fmtRuntime(m: number) {
-  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
-}
+const unmatchedOf = (t: TitleCard) => t.match_status === "pending" || t.match_status === "not_found";
 
-/**
- * Fixed-height card (Phase 1.4): 2:3 poster + exactly 52px meta, so the
- * virtual grid row estimate is exact. Memoized; image URL is synchronous.
- */
-export default memo(function PosterCard({ title }: { title: TitleCard }) {
-  const src = imageSrc(title.poster_path);
+/** Poster-first card, fixed 52px meta for the virtual grid (2.3). */
+export default memo(function PosterCard({ title: t }: { title: TitleCard }) {
+  const src = imageSrc(t.poster_path);
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
-  const meta = [title.year, title.runtime_min ? fmtRuntime(title.runtime_min) : null]
-    .filter(Boolean)
-    .join(" · ");
-  const unmatched = title.match_status === "pending" || title.match_status === "not_found";
-
+  const rating = t.imdb_rating && t.imdb_rating > 0 ? t.imdb_rating : t.tmdb_rating;
+  const sub = [t.year, t.runtime_min ? (t.runtime_min >= 60 ? `${Math.floor(t.runtime_min / 60)}h ${t.runtime_min % 60}m` : `${t.runtime_min}m`) : null]
+    .filter(Boolean).join(" · ");
   return (
-    <Link to={`/title/${title.id}`} className="block w-full">
-      <div className="relative aspect-[2/3] overflow-hidden rounded-card bg-surface">
+    <Link to={`/title/${t.id}`} className="poster block w-full">
+      <div className="poster-frame">
         {src && src !== brokenSrc ? (
-          <img
-            src={src}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            draggable={false}
-            onError={() => setBrokenSrc(src)}
-            className="absolute inset-0 h-full w-full object-cover"
-          />
+          <img src={src} alt="" decoding="async" loading="lazy" draggable={false}
+            onError={() => setBrokenSrc(src)} className="absolute inset-0 size-full object-cover" />
         ) : (
-          <div className="flex h-full items-center justify-center p-2 text-center text-xs text-muted">
-            {title.title}
+          <div className="grid size-full place-items-center content-center gap-1 bg-surface-2 p-3 text-center">
+            <span className="line-clamp-4 text-[13px] font-medium text-text/80">{t.title}</span>
+            {unmatchedOf(t) && <span className="rounded-full bg-black/40 px-2 py-0.5 text-[10px] text-muted">Not matched</span>}
           </div>
         )}
-        {title.imdb_rating != null && title.imdb_rating > 0 && (
-          <span className="absolute bottom-1 left-1 rounded bg-[#f5c518] px-1.5 py-0.5 text-[10px] font-bold leading-none text-black">
-            IMDb {title.imdb_rating.toFixed(1)}
-          </span>
-        )}
-        {unmatched && (
-          <span className="absolute right-1 top-1 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">
-            {title.match_status === "pending" ? "…" : "?"}
-          </span>
-        )}
+        {rating ? <span className="rating-chip">★ {rating.toFixed(1)}</span> : null}
       </div>
-      <div className="h-[52px] overflow-hidden pt-1.5">
-        <div className="line-clamp-2 text-[12px] font-medium leading-tight">{title.title}</div>
-        <div className="flex items-center justify-between text-[11px] leading-4 text-muted">
-          <span className="truncate">{meta}</span>
-          {title.tmdb_rating ? (
-            <span className="shrink-0 text-gold">★ {title.tmdb_rating.toFixed(1)}</span>
-          ) : null}
-        </div>
+      <div className="poster-meta">
+        <div className="poster-title">{t.title}</div>
+        <div className="t-meta truncate">{sub}</div>
       </div>
     </Link>
   );

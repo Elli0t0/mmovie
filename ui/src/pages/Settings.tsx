@@ -13,7 +13,7 @@ const labelClass = "mb-1 block text-sm text-muted";
 const btnClass =
   "min-h-11 rounded-panel bg-surface px-4 text-sm disabled:opacity-50";
 const primaryClass =
-  "min-h-11 rounded-panel bg-accent px-4 text-sm font-medium text-white disabled:opacity-50";
+  "min-h-11 rounded-panel bg-accent px-4 text-sm font-medium text-black disabled:opacity-50";
 
 export default function Settings() {
   const qc = useQueryClient();
@@ -153,7 +153,7 @@ export default function Settings() {
   });
 
   return (
-    <div className="mx-auto max-w-xl space-y-8 p-4 sm:p-6">
+    <div className="mx-auto max-w-2xl space-y-6 p-4 sm:p-6">
       <h1 className="page-title">Settings</h1>
 
       {job && (
@@ -162,8 +162,8 @@ export default function Settings() {
         </p>
       )}
 
-      <section>
-        <h2 className="mb-2 font-medium">Library folders</h2>
+      <section className="rounded-panel border border-border bg-surface/60 p-4">
+        <h2 className="t-h2 mb-3">Library folders</h2>
         {libraries.data?.map((l) => {
           const { name, sub } = folderLabel(l.location);
           const scanning = rescan.isPending && rescan.variables?.id === l.id;
@@ -231,7 +231,7 @@ export default function Settings() {
             <input
               value={folder}
               onChange={(e) => setFolder(e.target.value)}
-              placeholder="/home/you/Movies"
+              placeholder="~/Videos"
               aria-label="Library folder path"
               className="min-h-11 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
             />
@@ -247,8 +247,8 @@ export default function Settings() {
         )}
       </section>
 
-      <section>
-        <h2 className="mb-2 font-medium">TMDB</h2>
+      <section className="rounded-panel border border-border bg-surface/60 p-4">
+        <h2 className="t-h2 mb-3">Metadata</h2>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -328,7 +328,7 @@ export default function Settings() {
           )}
           <button
             type="submit"
-            className={primaryClass}
+            className={`${primaryClass} sticky bottom-4 z-10 shadow-lg`}
             disabled={save.isPending}
           >
             {save.isPending ? "Saving…" : "Save"}
@@ -352,8 +352,8 @@ export default function Settings() {
         </div>
       </section>
 
-      <section>
-        <h2 className="mb-2 font-medium">Android player</h2>
+      <section className="rounded-panel border border-border bg-surface/60 p-4">
+        <h2 className="t-h2 mb-3">Player</h2>
         <select
           aria-label="Android player"
           className="min-h-11 rounded-panel bg-surface px-3 text-sm"
@@ -376,8 +376,8 @@ export default function Settings() {
         </select>
       </section>
 
-      <section>
-        <h2 className="mb-2 font-medium">Library stats</h2>
+      <section className="rounded-panel border border-border bg-surface/60 p-4">
+        <h2 className="t-h2 mb-3">Data</h2>
         {stats.data && (
           <>
             <div className="grid grid-cols-2 gap-2">
@@ -414,8 +414,8 @@ export default function Settings() {
         </button>
       </section>
 
-      <section>
-        <h2 className="mb-2 font-medium">About</h2>
+      <section className="rounded-panel border border-border bg-surface/60 p-4">
+        <h2 className="t-h2 mb-3">About</h2>
         {version && <p className="mb-1 text-sm text-muted">mmovie {version}</p>}
         <p className="text-sm text-muted">
           This product uses the TMDB API but is not endorsed or certified by

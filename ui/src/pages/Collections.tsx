@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Collection } from "../api";
 import PosterCard from "../components/PosterCard";
 import SectionHeader from "../components/SectionHeader";
+import EmptyState from "../components/EmptyState";
 import Sheet from "../components/Sheet";
 import { toast } from "../components/toast";
 
@@ -52,12 +53,12 @@ export default function Collections() {
   };
 
   return (
-    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="relative py-4">
-      <div className="flex items-baseline justify-between px-4 pb-4">
+    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="container-page relative py-4">
+      <div className="flex items-baseline justify-between gutter pb-4">
         <h1 className="page-title">Collections</h1>
         <Link to="/watchlist" className="text-sm text-accent">Watchlist</Link>
       </div>
-      <div className="mb-6 flex gap-2 px-4" role="tablist" aria-label="Collections">
+      <div className="gutter mb-6 flex gap-2" role="tablist" aria-label="Collections">
         {(
           [
             ["mine", "My collections"],
@@ -70,7 +71,7 @@ export default function Collections() {
             aria-selected={tab === k}
             onClick={() => setTab(k)}
             className={`min-h-11 rounded-full px-4 text-sm ${
-              tab === k ? "bg-accent font-medium text-white" : "bg-surface text-muted"
+              tab === k ? "bg-accent font-medium text-black" : "bg-surface text-muted"
             }`}
           >
             {label}
@@ -86,7 +87,7 @@ export default function Collections() {
       ) : (
         <>
       <form
-        className="mb-6 flex gap-2 px-4"
+        className="gutter mb-6 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           if (name.trim()) create.mutate();
@@ -101,7 +102,7 @@ export default function Collections() {
         />
         <button
           type="submit"
-          className="min-h-11 shrink-0 rounded-panel bg-accent px-4 text-sm font-medium text-white disabled:opacity-50"
+          className="min-h-11 shrink-0 rounded-panel bg-accent px-4 text-sm font-medium text-black disabled:opacity-50"
           disabled={!name.trim() || create.isPending}
         >
           Create
@@ -109,10 +110,7 @@ export default function Collections() {
       </form>
 
       {collections.data?.length === 0 && (
-        <p className="px-4 text-sm text-muted">
-          No collections yet. Create one above, then add titles from a
-          title&apos;s page.
-        </p>
+        <EmptyState title="No collections yet" body="Create one above, then add titles from a title's page." />
       )}
 
       {collections.data?.map((c) => (
@@ -130,11 +128,9 @@ export default function Collections() {
             </button>
           </div>
           {c.title_ids.length === 0 ? (
-            <p className="px-4 text-sm text-muted">
-              Empty. Add titles from their details page.
-            </p>
+<EmptyState title="Empty" body="Add titles from their details page." />
           ) : (
-            <div className="grid grid-cols-3 gap-3 px-4 sm:grid-cols-4 lg:grid-cols-6">
+            <div className="gutter grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
               {c.title_ids.map((id, i) => {
                 const t = byId.get(id);
                 if (!t) return null;
@@ -194,11 +190,7 @@ function Franchises({
     return <p className="px-4 text-sm text-muted">Loading…</p>;
   if (!data?.length)
     return (
-      <p className="px-4 text-sm text-muted">
-        No franchises yet. They appear when two or more matched movies belong
-        to the same TMDB collection — run Fetch posters in Settings to fill
-        this in for titles matched before this update.
-      </p>
+<EmptyState title="No franchises yet" body="They appear when two or more matched movies belong to the same TMDB collection — run Fetch posters in Settings to fill this in." />
     );
   const nexts = data
     .map((f) => ({ f, t: f.next_title_id != null ? byId.get(f.next_title_id) : undefined }))
@@ -208,9 +200,9 @@ function Franchises({
       {nexts.length > 0 && (
         <section className="mb-8">
           <SectionHeader title="Next in the series" count={nexts.length} />
-          <div className="flex gap-3 overflow-x-auto px-4 pb-1">
+          <div className="row-scroll gutter flex gap-3 overflow-x-auto pb-1">
             {nexts.map(({ f, t }) => (
-              <div key={f.franchise_id} className="w-28 shrink-0 sm:w-36">
+              <div key={f.franchise_id} className="w-32 shrink-0 sm:w-40 xl:w-44">
                 <PosterCard title={t!} />
                 <p className="mt-1 truncate text-[11px] text-muted">{f.name}</p>
               </div>
@@ -221,7 +213,7 @@ function Franchises({
       {data.map((f) => (
         <section key={f.franchise_id} className="mb-8">
           <SectionHeader title={f.name} count={f.title_ids.length} />
-          <div className="grid grid-cols-3 gap-3 px-4 sm:grid-cols-4 lg:grid-cols-6">
+          <div className="gutter grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
             {f.title_ids.map((id) => {
               const t = byId.get(id);
               return t ? <PosterCard key={id} title={t} /> : null;
@@ -291,7 +283,7 @@ function CollectionSheet({
               rename.trim() === collection.name ||
               renameMut.isPending
             }
-            className="min-h-11 shrink-0 rounded-panel bg-accent px-4 text-sm font-medium text-white disabled:opacity-50"
+            className="min-h-11 shrink-0 rounded-panel bg-accent px-4 text-sm font-medium text-black disabled:opacity-50"
           >
             Rename
           </button>

@@ -13,3 +13,5 @@ Binary size is not measured in the dev VM (no WebKitGTK); measure on Arch
 and fill this table. Android APK size pending the generated Android project.
 
 M10 (0.1.0): JS bundle ~360 kB (111 kB gzip). Binary/APK unmeasured in dev VM.
+
+- Inter Variable latin woff2: 48,368 B in UI dist (Step 6 Phase 2); APK impact to confirm on release.

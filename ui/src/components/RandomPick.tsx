@@ -78,7 +78,7 @@ export default function RandomPick() {
 
   return (
     <>
-      <div className="px-4 pt-5">
+      <div className="gutter pt-5">
         <button onClick={() => setOpen(true)}
           className="flex min-h-11 w-full items-center gap-3 rounded-panel border border-border bg-surface/60 p-4 text-left">
           <span className="grid size-11 shrink-0 place-items-center rounded-full bg-gold/15 text-gold">

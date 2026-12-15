@@ -22,7 +22,7 @@ is involved, accepted on the user's phone. CI green alone is not done.
   Settings, filters, collections, toast, api refactor) and APK size
   after R8 (before: 11.4 MB).
 - Desktop folder picker implemented (Phase F), awaiting Arch test.
-- Inter font: system fallback, not bundled (deliberate, size).
+- Inter Variable bundled, latin subset only (Step 6 Phase 2, ~48 KB woff2). Visual redesign implemented, awaiting device acceptance.
 - Typed API: hand-written single `api` object; ts-rs/specta not adopted.
 - `src-tauri/gen/android` generated in CI, not committed.
 - Keystore artifact from generating run: delete (auto-expires).
