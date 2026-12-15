@@ -3,7 +3,9 @@ use mmovie_core::db::models::{Library, Title};
 use mmovie_core::db::queries;
 use mmovie_core::images::ImageCache;
 use mmovie_core::indexer::{index_files, IndexStats};
-use mmovie_core::metadata::{enrich_pending, repair_missing_posters, EnrichSummary};
+use mmovie_core::metadata::{
+    backfill_ambient_local, backfill_imdb, enrich_pending, repair_missing_posters, EnrichSummary,
+};
 use mmovie_core::scanner::{FileSource, FsSource};
 use mmovie_core::{settings, tmdb::Tmdb};
 use std::collections::HashMap;
@@ -295,6 +297,7 @@ pub async fn search_tmdb(
 
 #[tauri::command]
 pub async fn fix_match(
+    app: AppHandle,
     state: State<'_, AppState>,
     title_id: i64,
     tmdb_id: i64,
@@ -303,7 +306,10 @@ pub async fn fix_match(
     let images = ImageCache::new(state.images_dir.clone());
     mmovie_core::metadata::apply_manual_match(&state.db, &tmdb, &images, title_id, tmdb_id)
         .await
-        .map_err(err)
+        .map_err(err)?;
+    // Pick up the IMDb rating (and ambient color) for the new match.
+    spawn_enrich(app, &state, false);
+    Ok(())
 }
 
 #[tauri::command]
@@ -445,7 +451,7 @@ pub fn reorder_collection(
 }
 
 fn spawn_enrich(app: AppHandle, state: &AppState, retry: bool) {
-    let (token, lang, proxy) = {
+    let (token, lang, proxy, omdb_key) = {
         let conn = state.lock_db();
         (
             settings::get(&conn, "tmdb_token").ok().flatten(),
@@ -454,45 +460,56 @@ fn spawn_enrich(app: AppHandle, state: &AppState, retry: bool) {
                 .flatten()
                 .unwrap_or_else(|| "en-US".into()),
             settings::get(&conn, "proxy_url").ok().flatten(),
+            settings::get(&conn, "omdb_api_key").ok().flatten(),
         )
     };
-    if let Some(token) = token.filter(|t| !t.is_empty()) {
-        let db = state.db.clone();
-        let images_dir = state.images_dir.clone();
-        tauri::async_runtime::spawn(async move {
-            let tmdb = match Tmdb::new(&token, &lang, proxy.as_deref()) {
-                Ok(t) => t,
-                Err(e) => {
-                    let _ = app.emit("playback-error", format!("Metadata: {e}"));
-                    let _ = app.emit("metadata-done", EnrichSummary::default());
-                    return;
-                }
-            };
-            let images = ImageCache::new(images_dir);
-            let app2 = app.clone();
-            let mut summary = match enrich_pending(&db, &tmdb, &images, move |done, total| {
-                let _ = app2.emit("metadata-progress", ProgressPayload { done, total });
-            })
-            .await
-            {
-                Ok(s) => s,
-                Err(e) => {
-                    let _ = app.emit("playback-error", format!("Metadata: {e}"));
-                    let _ = app.emit("metadata-done", EnrichSummary::default());
-                    return;
-                }
-            };
-            if retry {
-                match repair_missing_posters(&db, &tmdb, &images).await {
-                    Ok(repair) => summary.merge(repair),
-                    Err(e) => {
-                        let _ = app.emit("playback-error", format!("Metadata: {e}"));
+    let db = state.db.clone();
+    let images_dir = state.images_dir.clone();
+    tauri::async_runtime::spawn(async move {
+        let images = ImageCache::new(images_dir);
+        // Cheap local pass first, always: fill ambient colors from
+        // cached posters (all titles, no network) even with no token.
+        if let Err(e) = backfill_ambient_local(&db, &images) {
+            eprintln!("mmovie: ambient backfill failed: {e}");
+        }
+        let mut summary = EnrichSummary::default();
+        if let Some(token) = token.filter(|t| !t.is_empty()) {
+            match Tmdb::new(&token, &lang, proxy.as_deref()) {
+                Ok(tmdb) => {
+                    let app2 = app.clone();
+                    match enrich_pending(&db, &tmdb, &images, move |done, total| {
+                        let _ = app2.emit("metadata-progress", ProgressPayload { done, total });
+                    })
+                    .await
+                    {
+                        Ok(s) => summary.merge(s),
+                        Err(e) => {
+                            let _ = app.emit("playback-error", format!("Metadata: {e}"));
+                        }
+                    }
+                    if retry {
+                        match repair_missing_posters(&db, &tmdb, &images).await {
+                            Ok(repair) => summary.merge(repair),
+                            Err(e) => {
+                                let _ = app.emit("playback-error", format!("Metadata: {e}"));
+                            }
+                        }
                     }
                 }
+                Err(e) => {
+                    let _ = app.emit("playback-error", format!("Metadata: {e}"));
+                }
             }
-            let _ = app.emit("metadata-done", summary);
-        });
-    }
+        }
+        // IMDb ratings via OMDb: cached once per title, capped per run.
+        if let Some(key) = omdb_key.filter(|k| !k.is_empty()) {
+            match backfill_imdb(&db, &key, proxy.as_deref()).await {
+                Ok(filled) => summary.matched += filled,
+                Err(e) => eprintln!("mmovie: IMDb backfill failed: {e}"),
+            }
+        }
+        let _ = app.emit("metadata-done", summary);
+    });
 }
 
 #[tauri::command]

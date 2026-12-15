@@ -20,6 +20,7 @@ export default function Settings() {
   const job = useJobs((s) => s.job);
   const [folder, setFolder] = useState("");
   const [showToken, setShowToken] = useState(false);
+  const [showOmdb, setShowOmdb] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<number | null>(null);
   const libraries = useQuery({
     queryKey: ["libraries"],
@@ -38,6 +39,7 @@ export default function Settings() {
   const [proxy, setProxy] = useState<string | null>(null);
   const [language, setLanguage] = useState<string | null>(null);
   const [playerPath, setPlayerPath] = useState<string | null>(null);
+  const [omdbKey, setOmdbKey] = useState<string | null>(null);
   const [version, setVersion] = useState<string | null>(null);
   useEffect(() => {
     getVersion()
@@ -117,6 +119,7 @@ export default function Settings() {
         tmdb_language: language ?? settings.data?.tmdb_language ?? "en-US",
         player_linux_path:
           playerPath ?? settings.data?.player_linux_path ?? "",
+        omdb_api_key: omdbKey ?? settings.data?.omdb_api_key ?? "",
       }),
     onSuccess: () => {
       toast.success("Settings saved.");
@@ -267,6 +270,26 @@ export default function Settings() {
               onClick={() => setShowToken((v) => !v)}
             >
               {showToken ? "Hide" : "Show"}
+            </button>
+          </div>
+          <label htmlFor="omdb-key" className={labelClass}>
+            OMDb API key for IMDb ratings (free at omdbapi.com)
+          </label>
+          <div className="mb-3 flex gap-2">
+            <input
+              id="omdb-key"
+              type={showOmdb ? "text" : "password"}
+              value={omdbKey ?? settings.data?.omdb_api_key ?? ""}
+              onChange={(e) => setOmdbKey(e.target.value)}
+              placeholder="Paste key, Save, then Fetch posters"
+              className="min-h-11 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
+            />
+            <button
+              type="button"
+              className={`${btnClass} shrink-0`}
+              onClick={() => setShowOmdb((v) => !v)}
+            >
+              {showOmdb ? "Hide" : "Show"}
             </button>
           </div>
           <label htmlFor="tmdb-proxy" className={labelClass}>

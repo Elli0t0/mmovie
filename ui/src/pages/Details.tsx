@@ -20,19 +20,65 @@ function parseJson<T>(s: string | null, fallback: T): T {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** "#rrggbb" -> rgba() darkened toward black, or null if invalid. */
-function ambientTint(hex: string | null, alpha: number, darken = 0.45): string | null {
-  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return null;
-  const n = parseInt(hex.slice(1), 16);
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) =>
-    Math.round(v * darken),
-  );
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+type Palette = {
+  page: string;
+  heroFade: string;
+  accent: string;
+  accentText: string;
+  soft: string;
+  card: string;
+  border: string;
+  chip: string;
+  glow: string;
+};
+
+/**
+ * Full-page palette from the poster's dominant color: saturation is
+ * boosted and lightness pinned to dark, rich stops so the whole page
+ * (not just a top strip) is washed in the poster color while text
+ * stays readable. Falls back to the app accent when unknown.
+ */
+function ambientPalette(hex: string | null): Palette {
+  const valid = hex && /^#[0-9a-f]{6}$/i.test(hex) ? hex : "#5b8cff";
+  const n = parseInt(valid.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l0 = (max + min) / 2;
+  const d = max - min;
+  let h = 0;
+  if (d > 0) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  const s0 = d === 0 ? 0 : d / (1 - Math.abs(2 * l0 - 1));
+  // Near-grey posters stay neutral instead of inventing a hue.
+  const sat = s0 < 0.08 ? 14 : Math.min(92, Math.max(38, s0 * 130 + 18));
+  const hsl = (l: number, a = 1, s = sat) =>
+    `hsla(${h.toFixed(0)}, ${s.toFixed(0)}%, ${l}%, ${a})`;
+  // Accent lightness/saturation -> readable text on the Play button.
+  const accentLum = 0.62 * (1 - (sat / 100) * 0.35);
+  return {
+    page:
+      `radial-gradient(130% 55% at 50% -5%, ${hsl(42, 0.55)} 0%, transparent 60%), ` +
+      `linear-gradient(180deg, ${hsl(30)} 0px, ${hsl(21)} 560px, ${hsl(12)} 1200px, ${hsl(7)} 100%)`,
+    heroFade: `linear-gradient(180deg, transparent 25%, ${hsl(24, 0.55)} 62%, ${hsl(27)} 100%)`,
+    accent: hsl(60, 1, Math.min(95, sat + 8)),
+    accentText: accentLum > 0.52 && h > 35 && h < 95 ? "#141005" : "#ffffff",
+    soft: hsl(68, 1, Math.min(95, sat + 5)),
+    card: hsl(24, 0.42),
+    border: hsl(58, 0.38),
+    chip: hsl(34, 0.5),
+    glow: hsl(50, 0.55),
+  };
 }
 
 type CastMember = { name: string; character: string | null; profile?: string | null };
 
-function CastAvatar({ member }: { member: CastMember }) {
+function CastAvatar({ member, palette }: { member: CastMember; palette: Palette }) {
   const [src, setSrc] = useState<string | null>(null);
   const [broken, setBroken] = useState(false);
   useEffect(() => {
@@ -49,7 +95,10 @@ function CastAvatar({ member }: { member: CastMember }) {
       />
     );
   return (
-    <div className="mx-auto grid size-14 place-items-center rounded-full bg-surface-2 text-sm font-semibold text-muted">
+    <div
+      className="mx-auto grid size-14 place-items-center rounded-full text-sm font-semibold"
+      style={{ backgroundColor: palette.chip, color: palette.soft }}
+    >
       {member.name.split(" ").map((w) => w[0]).slice(0, 2).join("")}
     </div>
   );
@@ -129,23 +178,20 @@ export default function Details() {
   const primaryEp = nextUp ?? firstEp;
   const showFix = fixOpen ?? (t.match_status === "pending" || t.match_status === "not_found");
 
-  const ambient = ambientTint(t.ambient_rgb, 0.85);
-  const ambientSoft = ambientTint(t.ambient_rgb, 0.35, 0.7);
+  const pal = ambientPalette(t.ambient_rgb);
+  const cardStyle = { backgroundColor: pal.card, borderColor: pal.border };
+  const chipStyle = { backgroundColor: pal.chip, borderColor: pal.border };
+  const accentBtn = {
+    backgroundImage: `linear-gradient(135deg, ${pal.accent}, ${pal.chip})`,
+    color: pal.accentText,
+  };
   return (
-    <div
-      style={
-        ambient
-          ? {
-              backgroundImage: `linear-gradient(180deg, ${ambient} 0px, ${ambientSoft} 420px, transparent 720px)`,
-            }
-          : undefined
-      }
-    >
+    <div className="min-h-full" style={{ backgroundImage: pal.page }}>
       {backButton}
       {backdrop && (
         <div className="relative h-[52dvh] min-h-[320px] overflow-hidden bg-surface sm:h-[60dvh]">
           <img src={backdrop} alt="" className="absolute inset-0 h-full w-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/60 to-transparent" />
+          <div className="absolute inset-0" style={{ backgroundImage: pal.heroFade }} />
           {t.tmdb_rating != null && (
             <div className="absolute right-4 top-[calc(env(safe-area-inset-top)+0.5rem)] rounded-full bg-black/50 p-1">
               <ScoreRing value={t.tmdb_rating} />
@@ -157,28 +203,42 @@ export default function Details() {
         {poster && (
           <div
             className={`relative h-[168px] w-28 shrink-0 self-start overflow-hidden rounded-card bg-surface sm:h-[240px] sm:w-40 ${backdrop ? "-mt-24" : ""}`}
+            style={{ boxShadow: `0 18px 44px -10px ${pal.glow}` }}
           >
             <img src={poster} alt={t.title} className="absolute inset-0 h-full w-full object-cover" />
           </div>
         )}
         <div className="min-w-0 flex-1 pt-4">
           {t.tagline && (
-            <p className="truncate text-[10px] uppercase tracking-[0.3em] text-muted">{t.tagline}</p>
+            <p className="break-words text-[10px] uppercase leading-relaxed tracking-[0.22em]" style={{ color: pal.soft }}>{t.tagline}</p>
           )}
-          <h1 className="text-3xl font-light uppercase leading-tight tracking-[0.2em]">{t.title}</h1>
-          <p className="mt-1 text-sm text-muted">
-            {[
-              t.year,
-              t.runtime_min ? `${t.runtime_min} min` : null,
-              !backdrop && t.tmdb_rating ? `TMDB ★ ${t.tmdb_rating.toFixed(1)}` : null,
-            ]
+          <h1 className="break-words text-[26px] font-light uppercase leading-[1.15] tracking-[0.08em] [overflow-wrap:anywhere] sm:text-4xl">{t.title}</h1>
+          <p className="mt-1 text-sm text-white/70">
+            {[t.year, t.runtime_min ? `${t.runtime_min} min` : null]
               .filter(Boolean)
               .join(" | ")}
           </p>
+          {(t.imdb_rating != null && t.imdb_rating > 0) || t.tmdb_rating != null ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {t.imdb_rating != null && t.imdb_rating > 0 && (
+                <span className="rounded-md bg-[#f5c518] px-2 py-1 text-xs font-bold leading-none text-black">
+                  IMDb ★ {t.imdb_rating.toFixed(1)}
+                </span>
+              )}
+              {t.tmdb_rating != null && (
+                <span
+                  className="rounded-md border px-2 py-1 text-xs font-semibold leading-none"
+                  style={{ ...chipStyle, color: pal.soft }}
+                >
+                  TMDB ★ {t.tmdb_rating.toFixed(1)}
+                </span>
+              )}
+            </div>
+          ) : null}
           {genres.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {genres.map((g) => (
-                <span key={g} className="rounded-full border border-border px-3 py-1 text-xs">
+                <span key={g} className="rounded-full border px-3 py-1 text-xs" style={chipStyle}>
                   {g}
                 </span>
               ))}
@@ -193,7 +253,8 @@ export default function Details() {
             {isSeries
               ? primaryEp?.file_id != null && (
                   <button
-                    className="flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-panel bg-accent px-5 text-sm font-medium text-white"
+                    className="flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-panel px-5 text-sm font-semibold"
+                    style={accentBtn}
                     onClick={() => void play(primaryEp.file_id!, primaryEp.progress_seconds)}
                   >
                     <PlayIcon className="size-5" />
@@ -204,7 +265,8 @@ export default function Details() {
                 )
               : data.file_id != null && (
                   <button
-                    className="flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-panel bg-accent px-5 text-sm font-medium text-white"
+                    className="flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-panel px-5 text-sm font-semibold"
+                    style={accentBtn}
                     onClick={() => void play(data.file_id!, data.progress_seconds)}
                   >
                     <PlayIcon className="size-5" />
@@ -214,7 +276,8 @@ export default function Details() {
             <button
               aria-label={data.favorite ? "Remove from favorites" : "Add to favorites"}
               aria-pressed={data.favorite}
-              className={`grid size-11 shrink-0 place-items-center rounded-panel bg-surface ${data.favorite ? "text-danger" : "text-muted"}`}
+              className={`grid size-11 shrink-0 place-items-center rounded-panel border ${data.favorite ? "text-danger" : "text-white/80"}`}
+              style={cardStyle}
               onClick={() =>
                 saveUser.mutate({ rating: data.rating, notes: data.notes, favorite: !data.favorite })
               }
@@ -222,14 +285,16 @@ export default function Details() {
               <HeartIcon className="size-6" />
             </button>
             <button
-              className="min-h-11 shrink-0 whitespace-nowrap rounded-full border border-border px-4 text-sm"
+              className="min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm"
+              style={data.watchlist ? accentBtn : chipStyle}
               onClick={() => setListOpen(true)}
             >
               {data.watchlist ? "✓ Watchlist" : "+ Watchlist"}
             </button>
             {!isSeries && data.file_id != null && (
               <button
-                className="min-h-11 shrink-0 whitespace-nowrap rounded-panel bg-surface px-4 text-sm"
+                className="min-h-11 shrink-0 whitespace-nowrap rounded-panel border px-4 text-sm"
+                style={cardStyle}
                 onClick={() => watched.mutate({ fileId: data.file_id!, watched: !data.is_watched })}
               >
                 {data.is_watched ? "Mark unwatched" : "Mark watched"}
@@ -237,7 +302,7 @@ export default function Details() {
             )}
           </div>
           <div className="mt-3 flex items-center gap-2">
-            <span className="text-sm text-muted">My rating</span>
+            <span className="text-sm text-white/70">My rating</span>
             <RatingStars
               value={data.rating}
               onChange={(rating) =>
@@ -248,22 +313,25 @@ export default function Details() {
         </div>
 
         {t.overview && (
-          <div>
+          <div className="rounded-panel border p-4" style={cardStyle}>
             <p className={overviewOpen ? "" : "line-clamp-4"}>{t.overview}</p>
             {t.overview.length > 280 && (
-              <button className="mt-1 min-h-11 text-sm text-accent" onClick={() => setOverviewOpen(!overviewOpen)}>
+              <button className="mt-1 min-h-11 text-sm font-medium" style={{ color: pal.soft }} onClick={() => setOverviewOpen(!overviewOpen)}>
                 {overviewOpen ? "Less" : "More"}
               </button>
             )}
           </div>
         )}
         {cast.length > 0 && (
-          <div>
-            <h2 className="mb-2 font-medium">Cast</h2>
+          <div className="rounded-panel border p-4" style={cardStyle}>
+            <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.25em]">
+              <span className="h-3.5 w-1 rounded" style={{ backgroundColor: pal.accent }} />
+              Cast
+            </h2>
             <div className="flex gap-3 overflow-x-auto pb-1">
               {cast.slice(0, 15).map((c) => (
                 <div key={`${c.name}-${c.profile ?? ""}`} className="w-20 shrink-0 text-center">
-                  <CastAvatar member={c} />
+                  <CastAvatar member={c} palette={pal} />
                   <p className="mt-1 line-clamp-2 text-xs leading-tight">{c.name}</p>
                   {c.character && <p className="line-clamp-1 text-[11px] text-muted">{c.character}</p>}
                 </div>
@@ -273,11 +341,14 @@ export default function Details() {
         )}
 
         {data.episodes.length > 0 && (
-          <div>
+          <div className="rounded-panel border p-4" style={cardStyle}>
             <div className="mb-2 flex items-center justify-between gap-2">
-              <h2 className="font-medium">Episodes</h2>
+              <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.25em]">
+                <span className="h-3.5 w-1 rounded" style={{ backgroundColor: pal.accent }} />
+                Episodes
+              </h2>
               <button
-                className="min-h-11 px-2 text-sm text-accent"
+                className="min-h-11 px-2 text-sm font-medium" style={{ color: pal.soft }}
                 onClick={() => {
                   const ids = data.episodes
                     .filter((e) => e.season === season && e.file_id != null)
@@ -295,7 +366,8 @@ export default function Details() {
                   <button
                     key={s}
                     onClick={() => setSeasonSel(s)}
-                    className={`min-h-11 shrink-0 rounded-full px-4 text-sm ${season === s ? "bg-accent text-white" : "bg-surface text-muted"}`}
+                    className="min-h-11 shrink-0 rounded-full border px-4 text-sm"
+                    style={season === s ? accentBtn : chipStyle}
                   >
                     {s === 0 ? "Specials" : `Season ${s}`}
                   </button>
@@ -306,7 +378,7 @@ export default function Details() {
               {data.episodes
                 .filter((e) => e.season === season)
                 .map((e) => (
-                  <li key={e.id} className="flex items-center gap-1 border-b border-border">
+                  <li key={e.id} className="flex items-center gap-1 border-b" style={{ borderColor: pal.border }}>
                     <button
                       disabled={e.file_id == null}
                       onClick={() => void play(e.file_id!, e.progress_seconds)}
@@ -323,13 +395,16 @@ export default function Details() {
                         {e.progress_seconds > 30 && !e.is_watched && e.duration_seconds > 0 && (
                           <span className="mt-1 block h-0.5 rounded bg-surface-2">
                             <span
-                              className="block h-full rounded bg-accent"
-                              style={{ width: `${Math.min(100, (e.progress_seconds / e.duration_seconds) * 100)}%` }}
+                              className="block h-full rounded"
+                              style={{
+                                width: `${Math.min(100, (e.progress_seconds / e.duration_seconds) * 100)}%`,
+                                backgroundColor: pal.accent,
+                              }}
                             />
                           </span>
                         )}
                       </span>
-                      <PlayIcon className="size-5 shrink-0 text-accent" />
+                      <PlayIcon className="size-5 shrink-0" />
                     </button>
                     {e.file_id != null && (
                       <button
@@ -347,8 +422,11 @@ export default function Details() {
           </div>
         )}
 
-        <div>
-          <label className="mb-1 block text-sm text-muted" htmlFor="notes">Notes</label>
+        <div className="rounded-panel border p-4" style={cardStyle}>
+          <label className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.25em]" htmlFor="notes">
+            <span className="h-3.5 w-1 rounded" style={{ backgroundColor: pal.accent }} />
+            Notes
+          </label>
           <textarea
             id="notes"
             value={notes ?? data.notes ?? ""}
@@ -361,13 +439,16 @@ export default function Details() {
                 );
               }
             }}
-            className="w-full rounded-panel bg-surface p-3 text-sm outline-none"
+            className="w-full rounded-panel border p-3 text-sm outline-none" style={chipStyle}
             rows={3}
           />
         </div>
 
-        <div>
-          <h2 className="mb-2 font-medium">Collections</h2>
+        <div className="rounded-panel border p-4" style={cardStyle}>
+          <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.25em]">
+            <span className="h-3.5 w-1 rounded" style={{ backgroundColor: pal.accent }} />
+            Collections
+          </h2>
           <div className="flex flex-wrap gap-2">
             {collections.data?.map((c) => {
               const on = data.collection_ids.includes(c.id);
@@ -381,7 +462,8 @@ export default function Details() {
                       qc.invalidateQueries({ queryKey: ["collections"] });
                     })
                   }
-                  className={`min-h-11 rounded-full px-4 text-sm ${on ? "bg-accent text-white" : "bg-surface text-muted"}`}
+                  className="min-h-11 rounded-full border px-4 text-sm"
+                  style={on ? accentBtn : chipStyle}
                 >
                   {on ? "✓ " : "+ "}{c.name}
                 </button>
@@ -393,9 +475,9 @@ export default function Details() {
           </div>
         </div>
 
-        <div>
+        <div className="rounded-panel border p-4" style={cardStyle}>
           <button
-            className="min-h-11 text-sm text-muted"
+            className="min-h-11 text-sm text-white/70"
             aria-expanded={showFix}
             onClick={() => setFixOpen(!showFix)}
           >
@@ -409,10 +491,11 @@ export default function Details() {
                   onChange={(e) => setFixQuery(e.target.value)}
                   placeholder={t.title}
                   aria-label="Search TMDB"
-                  className="min-h-11 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
+                  className="min-h-11 min-w-0 flex-1 rounded-panel border px-3 text-sm outline-none" style={chipStyle}
                 />
                 <button
-                  className="min-h-11 shrink-0 rounded-panel bg-accent px-4 text-sm text-white"
+                  className="min-h-11 shrink-0 rounded-panel px-4 text-sm font-semibold"
+                  style={accentBtn}
                   onClick={() =>
                     api.searchTmdb(t.kind, fixQuery || t.title).then(setHits, (e) =>
                       toast.error(`Search failed: ${e}`),
@@ -423,7 +506,7 @@ export default function Details() {
                 </button>
               </div>
               <button
-                className="mt-2 min-h-11 rounded-panel bg-surface px-4 text-sm"
+                className="mt-2 min-h-11 rounded-panel border px-4 text-sm" style={chipStyle}
                 onClick={() =>
                   api.retryMatch(titleId).then(
                     () => toast.info("Retrying auto-match…"),
@@ -436,7 +519,7 @@ export default function Details() {
               {hits.map((h) => (
                 <button
                   key={h.id}
-                  className="mt-2 block w-full rounded-panel bg-surface px-3 py-2 text-left text-sm"
+                  className="mt-2 block w-full rounded-panel border px-3 py-2 text-left text-sm" style={chipStyle}
                   onClick={() =>
                     api.fixMatch(titleId, h.id).then(
                       () => { setHits([]); invalidateDetails(); },
@@ -480,7 +563,8 @@ export default function Details() {
                     qc.invalidateQueries({ queryKey: ["collections"] });
                   })
                 }
-                className={`min-h-11 rounded-full px-4 text-sm ${on ? "bg-accent text-white" : "bg-surface text-muted"}`}
+                className="min-h-11 rounded-full border px-4 text-sm"
+                  style={on ? accentBtn : chipStyle}
               >
                 {on ? "✓ " : "+ "}{c.name}
               </button>

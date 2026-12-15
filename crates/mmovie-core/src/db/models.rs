@@ -30,6 +30,8 @@ pub struct Title {
     pub franchise_id: Option<i64>,
     pub franchise_name: Option<String>,
     pub ambient_rgb: Option<String>,
+    pub imdb_id: Option<String>,
+    pub imdb_rating: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]

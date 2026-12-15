@@ -1863,7 +1863,7 @@ dependencies = [
 
 [[package]]
 name = "mmovie"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "mmovie-core",
  "rusqlite",
@@ -1875,7 +1875,7 @@ dependencies = [
 
 [[package]]
 name = "mmovie-core"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "jpeg-decoder",
  "regex",

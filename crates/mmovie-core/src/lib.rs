@@ -7,6 +7,7 @@ pub mod error;
 pub mod images;
 pub mod indexer;
 pub mod metadata;
+pub mod omdb;
 pub mod parser;
 pub mod player;
 pub mod scanner;

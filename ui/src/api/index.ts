@@ -29,6 +29,8 @@ export interface Title {
   franchise_id: number | null;
   franchise_name: string | null;
   ambient_rgb: string | null;
+  imdb_id: string | null;
+  imdb_rating: number | null;
 }
 
 export interface Franchise {
