@@ -6,6 +6,7 @@ import { api } from "../api";
 import PosterCard from "../components/PosterCard";
 import Sheet from "../components/Sheet";
 import AmbientLayer from "../components/AmbientLayer";
+import EmptyState from "../components/EmptyState";
 
 const GAP = 16;
 const META_H = 52;
@@ -23,10 +24,7 @@ function useDebounced<T>(value: T, ms = 250) {
 const inputClass =
   "min-h-11 w-full rounded-panel bg-surface-2 px-3 text-sm outline-none";
 const labelClass = "mb-1 block text-xs font-medium uppercase tracking-wide text-muted";
-const pillClass = (active: boolean) =>
-  `min-h-9 shrink-0 rounded-full py-1 pl-4 pr-2 text-sm outline-none ${
-    active ? "bg-accent text-white" : "bg-surface text-muted"
-  }`;
+const pillClass = (active: boolean) => `pill shrink-0 ${active ? "pill-active" : ""}`;
 const DECADES = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
 
 export default function Library() {
@@ -88,6 +86,10 @@ export default function Library() {
     queryKey: ["genres"],
     queryFn: () => api.listGenres(),
   });
+  const unmatchedCount = useQuery({
+    queryKey: ["titles", "unmatched-count"],
+    queryFn: () => api.listTitles({ unmatched: true, limit: 5000 }),
+  });
   const decade =
     yearFrom && Number(yearTo) === Number(yearFrom) + 9 && DECADES.includes(Number(yearFrom))
       ? yearFrom
@@ -133,7 +135,7 @@ export default function Library() {
     if (!el) return;
     const ro = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width)));
     ro.observe(el);
-    setWidth(el.clientWidth - 32); // px-4 padding
+    setWidth(el.clientWidth); // ResizeObserver corrects to content box
     return () => ro.disconnect();
   }, []);
   const cols = Math.max(2, Math.floor((width + GAP) / (MIN_CARD + GAP)));
@@ -175,7 +177,7 @@ export default function Library() {
 
   return (
     <div className="relative flex h-full flex-col">
-      <header className="shrink-0 space-y-3 px-4 pb-3 pt-4">
+      <header className="container-page gutter shrink-0 space-y-3 pb-3 pt-4">
         <div className="flex items-baseline gap-2">
           <h1 className="page-title">Library</h1>
           <span className="text-xs text-muted">{items.length}</span>
@@ -274,17 +276,24 @@ export default function Library() {
           >
             Filters
             {activeFilters > 0 && (
-              <span className="ml-2 rounded-full bg-accent px-1.5 text-xs text-white">
+              <span className="ml-2 rounded-full bg-accent px-1.5 text-xs text-black">
                 {activeFilters}
               </span>
             )}
           </button>
         </div>
+        {!unmatched && (unmatchedCount.data?.length ?? 0) > 0 && (
+          <button onClick={() => patch({ unmatched: "1" })}
+            className="flex min-h-11 w-full items-center justify-between rounded-panel border border-border bg-surface px-4 text-left text-sm">
+            <span>{unmatchedCount.data!.length} titles aren&apos;t matched — review</span>
+            <span className="text-accent">Review</span>
+          </button>
+        )}
       </header>
 
       <div
         ref={parentRef}
-        className="relative min-h-0 flex-1 overflow-y-auto px-4"
+        className="container-page gutter relative min-h-0 flex-1 overflow-y-auto"
         onScroll={(e) => {
           scrollTop.current = e.currentTarget.scrollTop;
         }}
@@ -292,11 +301,9 @@ export default function Library() {
         <AmbientLayer kind="cool" />
         {isLoading && <p className="mt-16 text-center text-sm text-muted">Loading…</p>}
         {!isLoading && items.length === 0 && (
-          <p className="mt-16 text-center text-sm text-muted">
-            {anyFilter || q
-              ? "No titles match."
-              : "Nothing here yet — add a folder in Settings."}
-          </p>
+          anyFilter || q
+            ? <EmptyState title="No titles match" body="Try a different search or clear the filters." />
+            : <EmptyState title="Nothing here yet" body="Add a folder in Settings and scan it." action={{ label: "Settings", to: "/settings" }} />
         )}
         <div style={{ height: virt.getTotalSize(), position: "relative" }} className="relative">
           {virt.getVirtualItems().map((row) => (
@@ -338,7 +345,7 @@ export default function Library() {
                   aria-pressed={watched === v}
                   onClick={() => patch({ watched: v })}
                   className={`min-h-11 rounded-panel text-sm ${
-                    watched === v ? "bg-accent text-white" : "text-muted"
+                    watched === v ? "bg-accent text-black" : "text-muted"
                   }`}
                 >
                   {label}
@@ -398,7 +405,7 @@ export default function Library() {
             </button>
             <button
               onClick={() => setSheet(false)}
-              className="min-h-11 flex-1 rounded-panel bg-accent text-sm text-white"
+              className="min-h-11 flex-1 rounded-panel bg-accent text-sm font-medium text-black"
             >
               Done
             </button>

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { api, type ContinueItem, type TitleCard } from "../api";
 import { imageSrc, thumbOf } from "../api/images";
 import AmbientLayer from "../components/AmbientLayer";
+import EmptyState from "../components/EmptyState";
 import PosterCard from "../components/PosterCard";
 import RandomPick from "../components/RandomPick";
 import ScoreRing from "../components/ScoreRing";
@@ -46,12 +47,9 @@ export default function Home() {
   if (noLibraries) return (
     <div className="relative min-h-full">
       <AmbientLayer kind="home" />
-      <div className="relative py-4">
-        <h1 className="page-title px-4 pb-4">Home</h1>
-        <div className="px-4 pt-10 text-center">
-          <p className="mb-4 text-sm text-muted">Nothing here yet. Add a library folder and scan it to see your movies and series.</p>
-          <Link to="/settings" className="inline-flex min-h-11 items-center rounded-panel bg-accent px-5 text-sm font-medium text-white">Add a folder in Settings</Link>
-        </div>
+      <div className="container-page relative py-4">
+        <h1 className="page-title gutter pb-4">Home</h1>
+        <EmptyState title="Nothing here yet" body="Add a library folder and scan it to see your movies and series." action={{ label: "Add a folder in Settings", to: "/settings" }} />
       </div>
     </div>
   );
@@ -59,9 +57,10 @@ export default function Home() {
     <div className="relative min-h-full">
       <AmbientLayer kind="home" />
       <div className="relative pb-4">
-        {heroPicks.length > 0 ? <Hero picks={heroPicks} cont={cont.data ?? []} /> : <h1 className="page-title px-4 py-4">Home</h1>}
-        {loading && <p className="px-4 pt-4 text-sm text-muted">Loading…</p>}
-        {!loading && !hasTitles && <p className="px-4 pt-4 text-sm text-muted">No titles yet. Scan a library folder in Settings.</p>}
+        {heroPicks.length > 0 ? <Hero picks={heroPicks} cont={cont.data ?? []} /> : <h1 className="page-title gutter py-4">Home</h1>}
+        <div className="container-page">
+        {loading && <p className="gutter pt-4 text-sm text-muted">Loading…</p>}
+        {!loading && !hasTitles && <EmptyState title="No titles yet" body="Scan a library folder in Settings." action={{ label: "Settings", to: "/settings" }} />}
         {hasTitles && <RandomPick />}
         {(cont.data?.length ?? 0) > 0 && (
           <div className="pt-5"><Row title="Continue Watching" count={cont.data!.length}>
@@ -74,6 +73,7 @@ export default function Home() {
         <PosterRow title="Recently Added Series" to="/library?kind=series&sort=added" items={f?.recent_series} />
         <PosterRow title="Favorites" to="/library?fav=1" items={f?.favorites} />
         {f && f.on_this_day.length > 0 && <PosterRow title="On This Day" to="/library" items={f.on_this_day} />}
+        </div>
       </div>
     </div>
   );
@@ -117,25 +117,25 @@ function Hero({ picks, cont }: { picks: TitleCard[]; cont: ContinueItem[] }) {
     else toast.error("No playable file for this title");
   };
   return (
-    <section className="relative h-[62dvh] min-h-[380px] overflow-hidden" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-      {backdrop && <img src={backdrop} alt="" decoding="async" className="absolute inset-0 h-full w-full object-cover" />}
+    <section className="relative h-[clamp(380px,56dvh,640px)] overflow-hidden" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      {backdrop && <img src={backdrop} alt="" decoding="async" className="absolute inset-0 h-full w-full object-cover object-[center_20%]" />}
       <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/70 to-transparent" />
       {pick.tmdb_rating != null && <div className="absolute right-4 top-4"><ScoreRing value={pick.tmdb_rating} /></div>}
-      <div className="absolute inset-x-0 bottom-0 space-y-3 p-4">
+      <div className="container-page gutter absolute inset-x-0 bottom-0 space-y-3 pb-4">
         <div className="flex items-end gap-3">
           {poster && <img src={poster} alt="" decoding="async" className="hidden aspect-[2/3] w-16 shrink-0 rounded-card border border-border object-cover min-[380px]:block" />}
           <div className="min-w-0">
             {pick.tagline && <p className="truncate text-[10px] uppercase tracking-[0.3em] text-muted">{pick.tagline}</p>}
-            <h1 className="text-3xl font-light uppercase leading-tight tracking-[0.2em]">{pick.title}</h1>
+            <h1 className="t-display break-words">{pick.title}</h1>
             <p className="text-xs text-muted">{[pick.year, pick.runtime_min ? fmtRuntime(pick.runtime_min) : null].filter(Boolean).join(" | ")}</p>
           </div>
         </div>
-        {details.data?.title.overview && <p className="line-clamp-2 text-sm text-muted">{details.data.title.overview}</p>}
+        {details.data?.title.overview && <p className="t-body line-clamp-2 max-w-2xl text-muted">{details.data.title.overview}</p>}
         <div className="flex flex-wrap gap-2">{genresOf(details.data?.title.genres).slice(0, 3).map((g) => <span key={g} className="rounded-full border border-border px-3 py-1 text-xs">{g}</span>)}</div>
         <div className="flex gap-2">
-          <button onClick={onPlay} className="min-h-11 flex-1 rounded-full bg-white px-5 text-sm font-medium text-black">▶ Play</button>
-          <Link to={`/title/${pick.id}`} className="grid min-h-11 place-items-center rounded-full border border-border px-5 text-sm">Details</Link>
-          <button onClick={() => setListOpen(true)} className="min-h-11 rounded-full border border-border px-4 text-sm">{details.data?.watchlist ? "✓ Watchlist" : "+ Watchlist"}</button>
+          <button onClick={onPlay} className="btn-primary w-full sm:w-auto sm:min-w-[160px]">▶ Play</button>
+          <Link to={`/title/${pick.id}`} className="btn-ghost flex-1 sm:flex-none">Details</Link>
+          <button onClick={() => setListOpen(true)} className="btn-ghost flex-1 sm:flex-none">{details.data?.watchlist ? "✓ Watchlist" : "+ Watchlist"}</button>
         </div>
         {picks.length > 1 && <div className="flex justify-center gap-1.5">{picks.map((p, i) => (
           <button key={p.id} aria-label={`Slide ${i + 1}`} onClick={() => setIdx(i)} className={`h-2 w-6 rounded ${i === cur ? "bg-text" : "bg-surface-2"}`} />
@@ -151,7 +151,7 @@ function Hero({ picks, cont }: { picks: TitleCard[]; cont: ContinueItem[] }) {
           {collections.data?.map((c) => {
             const on = details.data?.collection_ids.includes(c.id) ?? false;
             return <button key={c.id} aria-pressed={on} onClick={() => api.setCollectionItem(c.id, pick.id, !on).then(() => { qc.invalidateQueries({ queryKey: ["details", pick.id] }); qc.invalidateQueries({ queryKey: ["collections"] }); })}
-              className={`min-h-11 rounded-full px-4 text-sm ${on ? "bg-accent text-white" : "bg-surface-2 text-muted"}`}>{on ? "✓ " : "+ "}{c.name}</button>;
+              className={`min-h-11 rounded-full px-4 text-sm ${on ? "bg-accent text-black" : "bg-surface-2 text-muted"}`}>{on ? "✓ " : "+ "}{c.name}</button>;
           })}
           {collections.data?.length === 0 && <p className="text-sm text-muted">No collections yet — create one in the Collections tab.</p>}
         </div>
@@ -160,15 +160,17 @@ function Hero({ picks, cont }: { picks: TitleCard[]; cont: ContinueItem[] }) {
   );
 }
 
-function Mosaic({ items }: { items: TitleCard[] }) {
+function Mosaic({ items: all }: { items: TitleCard[] }) {
+  const items = all.filter((t) => t.backdrop_path || t.poster_path).slice(0, 12);
+  if (items.length === 0) return null;
   const quote = items.find((t) => t.tagline)?.tagline;
   return (
     <section className="mb-6">
       <SectionHeader title="Recently Added" count={items.length} to="/library?sort=added" />
-      <div className="grid grid-cols-3 gap-1.5 px-4">
+      <div className="gutter grid grid-cols-2 gap-2 min-[480px]:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
         {items.map((t) => <MosaicTile key={t.id} title={t} />)}
       </div>
-      {quote && <p className="px-4 pt-3 text-center text-sm italic text-muted">“{quote}”</p>}
+      {quote && <p className="gutter pt-3 text-center text-sm italic text-muted">“{quote}”</p>}
     </section>
   );
 }
@@ -204,7 +206,7 @@ function FilmOfDay({ title }: { title: TitleCard }) {
   return (
     <section className="mb-6">
       <SectionHeader title="Film of the Day" />
-      <Link to={`/title/${title.id}`} className="mx-4 flex gap-4 rounded-panel border border-border bg-surface/60 p-4">
+      <Link to={`/title/${title.id}`} className="gutter mx-4 flex gap-4 rounded-panel border border-border bg-surface/60 p-4 md:mx-8">
         {poster && <img src={poster} alt="" decoding="async" className="aspect-[2/3] w-24 shrink-0 rounded-card object-cover" />}
         <div className="min-w-0">
           <h3 className="text-lg font-light uppercase tracking-[0.15em]">{title.title}</h3>
@@ -220,7 +222,7 @@ function Row({ title, count, to, children }: { title: string; count?: number; to
   return (
     <section className="row-section mb-6">
       <SectionHeader title={title} count={count} to={to} />
-      <div className="flex gap-3 overflow-x-auto px-4 pb-1">{children}</div>
+      <div className="row-scroll gutter flex gap-3 overflow-x-auto pb-1">{children}</div>
     </section>
   );
 }
@@ -228,7 +230,7 @@ function PosterRow({ title, to, items }: { title: string; to: string; items: Tit
   if (!items || items.length === 0) return null;
   return (
     <Row title={title} count={items.length} to={to}>
-      {items.map((t) => <div key={t.id} className="w-28 shrink-0 sm:w-36"><PosterCard title={t} /></div>)}
+      {items.map((t) => <div key={t.id} className="w-32 shrink-0 sm:w-40 xl:w-44"><PosterCard title={t} /></div>)}
     </Row>
   );
 }

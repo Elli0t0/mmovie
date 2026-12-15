@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import AmbientLayer from "../components/AmbientLayer";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
+import EmptyState from "../components/EmptyState";
 import SectionHeader from "../components/SectionHeader";
 
 function Tile({ label, value }: { label: string; value: string }) {
@@ -45,19 +46,17 @@ export default function Recap() {
     c === 0 ? "bg-surface-2" : c === 1 ? "bg-gold/40" : c === 2 ? "bg-gold/70" : "bg-gold";
 
   return (
-    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="relative pb-6 pt-4">
-      <div className="mb-4 flex items-baseline justify-between px-4">
+    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="container-page relative pb-6 pt-4">
+      <div className="mb-4 flex items-baseline justify-between gutter">
         <h1 className="page-title">Recap</h1>
         <Link to="/diary" className="text-sm text-accent">Diary</Link>
       </div>
       {!isLoading && s && s.total === 0 && (
-        <p className="mt-16 px-4 text-center text-sm text-muted">
-          Nothing watched yet — your recap builds itself as you watch.
-        </p>
+        <EmptyState title="Nothing watched yet" body="Your recap builds itself as you watch." />
       )}
       {s && s.total > 0 && (
         <>
-          <div className="mb-6 grid grid-cols-2 gap-2 px-4 sm:grid-cols-4">
+          <div className="mb-6 grid grid-cols-2 gap-2 gutter sm:grid-cols-4">
             <Tile label="Watched" value={String(s.total)} />
             <Tile label="Hours" value={(s.minutes / 60).toFixed(1)} />
             <Tile label="Top genre" value={s.genres[0]?.genre ?? "—"} />
@@ -70,7 +69,7 @@ export default function Recap() {
 
           <section className="mb-6">
             <SectionHeader title="Activity" count={s.days.reduce((a, d) => a + d.count, 0)} />
-            <div className="overflow-x-auto px-4 pb-1">
+            <div className="overflow-x-auto gutter pb-1">
               <div className="grid w-max grid-flow-col grid-rows-7 gap-[3px]">
                 {cells.map((c) => (
                   <span key={c.key} title={`${c.key}: ${c.count}`}
@@ -83,7 +82,7 @@ export default function Recap() {
           {s.genres.length > 0 && (
             <section className="mb-6">
               <SectionHeader title="Genres" />
-              <div className="space-y-2 px-4">
+              <div className="space-y-2 gutter">
                 {s.genres.map((g) => (
                   <div key={g.genre} className="flex items-center gap-3 text-sm">
                     <span className="w-24 shrink-0 truncate">{g.genre}</span>
@@ -100,7 +99,7 @@ export default function Recap() {
           {s.rated > 0 && (
             <section className="mb-6">
               <SectionHeader title="My ratings" count={s.rated} />
-              <div className="space-y-2 px-4">
+              <div className="space-y-2 gutter">
                 {s.histogram.map((c, i) => (
                   <div key={i} className="flex items-center gap-3 text-sm">
                     <span className="w-24 shrink-0 text-gold">{"★".repeat(i + 1)}</span>
@@ -116,12 +115,12 @@ export default function Recap() {
 
           <section>
             <SectionHeader title="Achievements" />
-            <div className="flex flex-wrap gap-2 px-4">
+            <div className="flex flex-wrap gap-2 gutter">
               {ACHIEVEMENTS.map((a) => {
                 const on = s.total >= a.at;
                 return (
                   <span key={a.at}
-                    className={`rounded-full px-4 py-2 text-sm ${on ? "bg-gold text-black" : "bg-surface text-muted"}`}>
+                    className={`rounded-full gutter py-2 text-sm ${on ? "bg-gold text-black" : "bg-surface text-muted"}`}>
                     {a.name} · {a.at}
                   </span>
                 );
