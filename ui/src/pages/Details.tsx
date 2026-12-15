@@ -20,6 +20,31 @@ function parseJson<T>(s: string | null, fallback: T): T {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+type CastMember = { name: string; character: string | null; profile?: string | null };
+
+function CastAvatar({ member }: { member: CastMember }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    imageUrl(member.profile ?? null).then(setSrc);
+  }, [member.profile]);
+  if (src && !broken)
+    return (
+      <img
+        src={src}
+        alt={member.name}
+        loading="lazy"
+        onError={() => setBroken(true)}
+        className="mx-auto size-14 rounded-full object-cover"
+      />
+    );
+  return (
+    <div className="mx-auto grid size-14 place-items-center rounded-full bg-surface-2 text-sm font-semibold text-muted">
+      {member.name.split(" ").map((w) => w[0]).slice(0, 2).join("")}
+    </div>
+  );
+}
+
 export default function Details() {
   const { id } = useParams();
   const titleId = Number(id);
@@ -84,7 +109,7 @@ export default function Details() {
     );
   const t = data.title;
   const genres = parseJson<string[]>(t.genres, []);
-  const cast = parseJson<{ name: string; character: string | null }[]>(t.cast_json, []);
+  const cast = parseJson<CastMember[]>(t.cast_json, []);
 
   const seasons = [...new Set(data.episodes.map((e) => e.season))];
   const nextUp = data.episodes.find((e) => e.file_id != null && !e.is_watched);
@@ -110,11 +135,11 @@ export default function Details() {
       )}
       <div className={`flex gap-4 px-4 sm:gap-6 sm:px-6 ${backdrop ? "" : "pt-16"}`}>
         {poster && (
-          <img
-            src={poster}
-            alt={t.title}
-            className={`w-28 shrink-0 self-start rounded-card sm:w-40 ${backdrop ? "-mt-24" : ""}`}
-          />
+          <div
+            className={`aspect-[2/3] w-28 shrink-0 self-start overflow-hidden rounded-card bg-surface sm:w-40 ${backdrop ? "-mt-24" : ""}`}
+          >
+            <img src={poster} alt={t.title} className="h-full w-full object-cover" />
+          </div>
         )}
         <div className="min-w-0 flex-1 pt-4">
           {t.tagline && (
@@ -217,10 +242,8 @@ export default function Details() {
             <h2 className="mb-2 font-medium">Cast</h2>
             <div className="flex gap-3 overflow-x-auto pb-1">
               {cast.slice(0, 15).map((c) => (
-                <div key={c.name} className="w-20 shrink-0 text-center">
-                  <div className="mx-auto grid size-14 place-items-center rounded-full bg-surface-2 text-sm font-semibold text-muted">
-                    {c.name.split(" ").map((w) => w[0]).slice(0, 2).join("")}
-                  </div>
+                <div key={`${c.name}-${c.profile ?? ""}`} className="w-20 shrink-0 text-center">
+                  <CastAvatar member={c} />
                   <p className="mt-1 line-clamp-2 text-xs leading-tight">{c.name}</p>
                   {c.character && <p className="line-clamp-1 text-[11px] text-muted">{c.character}</p>}
                 </div>

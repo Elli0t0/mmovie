@@ -57,19 +57,40 @@ fn pending_titles(conn: &Connection) -> Result<Vec<Pending>> {
     Ok(out)
 }
 
-fn cast_json(cast: &[crate::tmdb::models::CastMember]) -> String {
+/// Cast JSON with local photo paths (`profile`, relative to image dir)
+/// alongside the TMDB `profile_path`. `profiles` aligns with `cast`.
+fn cast_json(cast: &[crate::tmdb::models::CastMember], profiles: &[Option<String>]) -> String {
     let items: Vec<serde_json::Value> = cast
         .iter()
         .take(20)
-        .map(|c| {
+        .enumerate()
+        .map(|(i, c)| {
             serde_json::json!({
                 "name": c.name,
                 "character": c.character,
                 "profile_path": c.profile_path,
+                "profile": profiles.get(i).cloned().flatten(),
             })
         })
         .collect();
     serde_json::Value::Array(items).to_string()
+}
+
+/// Download cast photos (top 15, w185) and build cast_json.
+/// Returns (json, download failures).
+async fn cast_json_with_photos(
+    images: &ImageCache,
+    tmdb: &Tmdb,
+    cast: &[crate::tmdb::models::CastMember],
+) -> (String, usize) {
+    let mut profiles = Vec::new();
+    let mut failed = 0usize;
+    for c in cast.iter().take(15) {
+        let (local, f) = fetch_image(images, tmdb, "cast", &c.profile_path).await;
+        failed += f as usize;
+        profiles.push(local);
+    }
+    (cast_json(cast, &profiles), failed)
 }
 
 fn genres_json(genres: &[crate::tmdb::models::Genre]) -> String {
@@ -102,7 +123,12 @@ pub struct MatchFields {
 }
 
 impl MatchFields {
-    fn from_movie(d: &MovieDetails, poster: Option<String>, backdrop: Option<String>) -> Self {
+    fn from_movie(
+        d: &MovieDetails,
+        poster: Option<String>,
+        backdrop: Option<String>,
+        cast_json: String,
+    ) -> Self {
         Self {
             tmdb_id: d.id,
             title: d.title.clone(),
@@ -113,7 +139,7 @@ impl MatchFields {
             tagline: d.tagline.clone(),
             runtime_min: d.runtime,
             genres_json: genres_json(&d.genres),
-            cast_json: cast_json(&d.credits.cast),
+            cast_json,
             rating: d.vote_average,
             poster,
             backdrop,
@@ -121,7 +147,12 @@ impl MatchFields {
             franchise_name: d.belongs_to_collection.as_ref().map(|c| c.name.clone()),
         }
     }
-    fn from_tv(d: &TvDetails, poster: Option<String>, backdrop: Option<String>) -> Self {
+    fn from_tv(
+        d: &TvDetails,
+        poster: Option<String>,
+        backdrop: Option<String>,
+        cast_json: String,
+    ) -> Self {
         Self {
             tmdb_id: d.id,
             title: d.name.clone(),
@@ -132,7 +163,7 @@ impl MatchFields {
             tagline: d.tagline.clone(),
             runtime_min: d.episode_run_time.first().copied(),
             genres_json: genres_json(&d.genres),
-            cast_json: cast_json(&d.credits.cast),
+            cast_json,
             rating: d.vote_average,
             poster,
             backdrop,
@@ -396,8 +427,10 @@ pub async fn enrich_pending(
                                 fetch_image(images, tmdb, "posters", &d.poster_path).await;
                             let (backdrop, bf) =
                                 fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
-                            summary.images_failed += pf as usize + bf as usize;
-                            let fields = MatchFields::from_tv(&d, poster, backdrop);
+                            let (cast, cf) =
+                                cast_json_with_photos(images, tmdb, &d.credits.cast).await;
+                            summary.images_failed += pf as usize + bf as usize + cf;
+                            let fields = MatchFields::from_tv(&d, poster, backdrop, cast);
                             let conn = db.lock().unwrap_or_else(|e| e.into_inner());
                             Some(save_match(&conn, p.id, &p.kind, &fields, "matched")?)
                         }
@@ -414,8 +447,10 @@ pub async fn enrich_pending(
                                 fetch_image(images, tmdb, "posters", &d.poster_path).await;
                             let (backdrop, bf) =
                                 fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
-                            summary.images_failed += pf as usize + bf as usize;
-                            let fields = MatchFields::from_movie(&d, poster, backdrop);
+                            let (cast, cf) =
+                                cast_json_with_photos(images, tmdb, &d.credits.cast).await;
+                            summary.images_failed += pf as usize + bf as usize + cf;
+                            let fields = MatchFields::from_movie(&d, poster, backdrop, cast);
                             let conn = db.lock().unwrap_or_else(|e| e.into_inner());
                             Some(save_match(&conn, p.id, &p.kind, &fields, "matched")?)
                         }
@@ -449,7 +484,10 @@ fn repair_candidates(conn: &Connection, limit: i64) -> Result<Vec<RepairCandidat
     let mut stmt = conn.prepare(
         "SELECT id, kind, tmdb_id FROM titles \
          WHERE match_status IN ('matched', 'manual') AND tmdb_id IS NOT NULL \
-           AND poster_path IS NULL ORDER BY id LIMIT ?1",
+           AND (poster_path IS NULL \
+                OR (cast_json LIKE '%\"profile_path\":\"/%' \
+                    AND cast_json NOT LIKE '%\"profile\":\"cast/%')) \
+         ORDER BY id LIMIT ?1",
     )?;
     let rows = stmt.query_map([limit], |r| {
         Ok(RepairCandidate {
@@ -465,8 +503,9 @@ fn repair_candidates(conn: &Connection, limit: i64) -> Result<Vec<RepairCandidat
     Ok(out)
 }
 
-/// Re-try poster/backdrop downloads for matched titles with no poster.
-/// Caps at 50 per run. `matched` counts posters repaired.
+/// Re-try poster/backdrop/cast-photo downloads for matched titles
+/// missing a poster or local cast photos. Caps at 50 per run.
+/// `matched` counts titles repaired.
 pub async fn repair_missing_posters(
     db: &Arc<Mutex<Connection>>,
     tmdb: &Tmdb,
@@ -478,9 +517,9 @@ pub async fn repair_missing_posters(
     };
     let mut summary = EnrichSummary::default();
     for c in candidates {
-        let (poster_path, backdrop_path) = if c.kind == "series" {
+        let (poster_path, backdrop_path, cast) = if c.kind == "series" {
             match tmdb.tv_details(c.tmdb_id).await {
-                Ok(d) => (d.poster_path, d.backdrop_path),
+                Ok(d) => (d.poster_path, d.backdrop_path, d.credits.cast),
                 Err(e) => {
                     eprintln!("mmovie: repair tv details failed ({}): {e}", c.id);
                     summary.failed += 1;
@@ -489,7 +528,7 @@ pub async fn repair_missing_posters(
             }
         } else {
             match tmdb.movie_details(c.tmdb_id).await {
-                Ok(d) => (d.poster_path, d.backdrop_path),
+                Ok(d) => (d.poster_path, d.backdrop_path, d.credits.cast),
                 Err(e) => {
                     eprintln!("mmovie: repair movie details failed ({}): {e}", c.id);
                     summary.failed += 1;
@@ -499,15 +538,18 @@ pub async fn repair_missing_posters(
         };
         let (poster, pf) = fetch_image(images, tmdb, "posters", &poster_path).await;
         let (backdrop, bf) = fetch_image(images, tmdb, "backdrops", &backdrop_path).await;
-        summary.images_failed += pf as usize + bf as usize;
-        if poster.is_some() || backdrop.is_some() {
+        let (cast, cf) = cast_json_with_photos(images, tmdb, &cast).await;
+        summary.images_failed += pf as usize + bf as usize + cf;
+        let has_cast_photo = cast.contains("\"profile\":\"cast/");
+        if poster.is_some() || backdrop.is_some() || has_cast_photo {
             let conn = db.lock().unwrap_or_else(|e| e.into_inner());
             conn.execute(
                 "UPDATE titles SET poster_path = COALESCE(?1, poster_path), \
-                 backdrop_path = COALESCE(?2, backdrop_path) WHERE id = ?3",
-                params![poster, backdrop, c.id],
+                 backdrop_path = COALESCE(?2, backdrop_path), cast_json = ?3 \
+                 WHERE id = ?4",
+                params![poster, backdrop, cast, c.id],
             )?;
-            if poster.is_some() {
+            if poster.is_some() || has_cast_photo {
                 summary.matched += 1;
             }
         }
@@ -535,7 +577,8 @@ pub async fn apply_manual_match(
         let d = tmdb.tv_details(tmdb_id).await?;
         let (poster, _) = fetch_image(images, tmdb, "posters", &d.poster_path).await;
         let (backdrop, _) = fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
-        let fields = MatchFields::from_tv(&d, poster, backdrop);
+        let (cast, _) = cast_json_with_photos(images, tmdb, &d.credits.cast).await;
+        let fields = MatchFields::from_tv(&d, poster, backdrop, cast);
         let surviving = {
             let conn = db.lock().unwrap_or_else(|e| e.into_inner());
             save_match(&conn, title_id, &kind, &fields, "manual")?
@@ -545,7 +588,8 @@ pub async fn apply_manual_match(
         let d = tmdb.movie_details(tmdb_id).await?;
         let (poster, _) = fetch_image(images, tmdb, "posters", &d.poster_path).await;
         let (backdrop, _) = fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
-        let fields = MatchFields::from_movie(&d, poster, backdrop);
+        let (cast, _) = cast_json_with_photos(images, tmdb, &d.credits.cast).await;
+        let fields = MatchFields::from_movie(&d, poster, backdrop, cast);
         let conn = db.lock().unwrap_or_else(|e| e.into_inner());
         save_match(&conn, title_id, &kind, &fields, "manual")?;
     }
@@ -711,6 +755,52 @@ mod tests {
         )
         .unwrap();
         assert_eq!(repair_candidates(&conn, 50).unwrap().len(), 50);
+        // Poster present but cast photos not downloaded yet -> candidate.
+        conn.execute(
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, cast_json) \
+             VALUES ('movie', 'CastMissing', 1000, 'matched', 'posters/b.jpg', \
+                     '[{\"name\":\"A\",\"profile_path\":\"/a.jpg\",\"profile\":null}]')",
+            [],
+        )
+        .unwrap();
+        // Poster + local cast photo -> not a candidate.
+        conn.execute(
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, cast_json) \
+             VALUES ('movie', 'CastDone', 1001, 'matched', 'posters/c.jpg', \
+                     '[{\"name\":\"A\",\"profile_path\":\"/a.jpg\",\"profile\":\"cast/a.jpg\"}]')",
+            [],
+        )
+        .unwrap();
+        let ids: Vec<i64> = repair_candidates(&conn, 100)
+            .unwrap()
+            .iter()
+            .map(|c| c.tmdb_id)
+            .collect();
+        assert!(ids.contains(&1000));
+        assert!(!ids.contains(&1001));
+        assert!(!ids.contains(&999));
+    }
+
+    #[test]
+    fn cast_json_includes_local_profile() {
+        use crate::tmdb::models::CastMember;
+        let cast = vec![
+            CastMember {
+                name: "A".into(),
+                character: Some("Hero".into()),
+                profile_path: Some("/a.jpg".into()),
+            },
+            CastMember {
+                name: "B".into(),
+                character: None,
+                profile_path: None,
+            },
+        ];
+        let json = cast_json(&cast, &[Some("cast/a.jpg".into()), None]);
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v[0]["profile"], "cast/a.jpg");
+        assert_eq!(v[0]["profile_path"], "/a.jpg");
+        assert!(v[1]["profile"].is_null());
     }
 
     #[test]

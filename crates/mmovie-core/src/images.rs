@@ -16,7 +16,7 @@ impl ImageCache {
         &self.dir
     }
 
-    /// `tmdb_path` like "/abc.jpg"; `kind` is "posters" or "backdrops".
+    /// `tmdb_path` like "/abc.jpg"; `kind` is "posters", "backdrops" or "cast".
     pub async fn ensure(
         &self,
         http: &reqwest::Client,
@@ -35,7 +35,11 @@ impl ImageCache {
             }
             let _ = std::fs::remove_file(&dest);
         }
-        let size = if kind == "backdrops" { "w1280" } else { "w500" };
+        let size = match kind {
+            "backdrops" => "w1280",
+            "cast" => "w185",
+            _ => "w500",
+        };
         let url = format!("https://image.tmdb.org/t/p/{size}/{file}");
         let bytes = http
             .get(&url)
@@ -75,7 +79,7 @@ impl ImageCache {
     }
 
     pub fn clear(&self) -> Result<()> {
-        for kind in ["posters", "backdrops"] {
+        for kind in ["posters", "backdrops", "cast"] {
             let d = self.dir.join(kind);
             if d.exists() {
                 std::fs::remove_dir_all(&d)?;
