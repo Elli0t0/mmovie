@@ -60,7 +60,7 @@ export default function PosterCard({ title }: { title: Title }) {
       <div className="flex items-center justify-between text-[11px] text-muted">
         <span>{meta}</span>
         {title.tmdb_rating ? (
-          <span className="text-gold">\u2605 {title.tmdb_rating.toFixed(1)}</span>
+          <span className="text-gold">★ {title.tmdb_rating.toFixed(1)}</span>
         ) : null}
       </div>
     </Link>

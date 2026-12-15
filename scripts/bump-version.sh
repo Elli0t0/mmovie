@@ -30,4 +30,5 @@ echo "Bumping $current -> $next"
 sed -i "s/^version = \"$current\"/version = \"$next\"/" Cargo.toml
 sed -i "s/\"version\": \"$current\"/\"version\": \"$next\"/" \
   src-tauri/tauri.conf.json ui/package.json package.json
+sed -i "s/^pkgver=.*/pkgver=$next/" packaging/arch/PKGBUILD
 echo "Now add a CHANGELOG.md entry for $next and tag v$next."
