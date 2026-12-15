@@ -27,6 +27,18 @@ pub struct Title {
     pub backdrop_path: Option<String>,
     pub match_status: String,
     pub added_at: i64,
+    pub franchise_id: Option<i64>,
+    pub franchise_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Franchise {
+    pub franchise_id: i64,
+    pub name: String,
+    /// Title ids sorted by release year (oldest first).
+    pub title_ids: Vec<i64>,
+    /// First unwatched title (in year order) that has an available file.
+    pub next_title_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]

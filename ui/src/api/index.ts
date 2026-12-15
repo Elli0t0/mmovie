@@ -26,6 +26,15 @@ export interface Title {
   backdrop_path: string | null;
   match_status: string;
   added_at: number;
+  franchise_id: number | null;
+  franchise_name: string | null;
+}
+
+export interface Franchise {
+  franchise_id: number;
+  name: string;
+  title_ids: number[];
+  next_title_id: number | null;
 }
 
 export interface IndexStats {
@@ -74,6 +83,7 @@ const apiBase = {
       runtimeMax: args.runtimeMax ?? null,
     }),
   listGenres: () => invoke<string[]>("list_genres"),
+  listFranchises: () => invoke<Franchise[]>("list_franchises"),
   getSettings: () => invoke<Record<string, string>>("get_settings"),
   setSettings: (values: Record<string, string>) =>
     invoke<void>("set_settings", { values }),

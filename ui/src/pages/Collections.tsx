@@ -8,11 +8,17 @@ import { toast } from "../components/toast";
 
 export default function Collections() {
   const qc = useQueryClient();
+  const [tab, setTab] = useState<"mine" | "franchises">("mine");
   const [name, setName] = useState("");
   const [menuFor, setMenuFor] = useState<Collection | null>(null);
   const collections = useQuery({
     queryKey: ["collections"],
     queryFn: api.listCollections,
+  });
+  const franchises = useQuery({
+    queryKey: ["franchises"],
+    queryFn: api.listFranchises,
+    enabled: tab === "franchises",
   });
   const titles = useQuery({
     queryKey: ["titles", "all"],
@@ -46,6 +52,34 @@ export default function Collections() {
   return (
     <div className="ambient-cool min-h-full py-4">
       <h1 className="page-title px-4 pb-4">Collections</h1>
+      <div className="mb-6 flex gap-2 px-4" role="tablist" aria-label="Collections">
+        {(
+          [
+            ["mine", "My collections"],
+            ["franchises", "Franchises"],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            role="tab"
+            aria-selected={tab === k}
+            onClick={() => setTab(k)}
+            className={`min-h-11 rounded-full px-4 text-sm ${
+              tab === k ? "bg-accent font-medium text-white" : "bg-surface text-muted"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "franchises" ? (
+        <Franchises
+          data={franchises.data}
+          isLoading={franchises.isLoading}
+          byId={byId}
+        />
+      ) : (
+        <>
       <form
         className="mb-6 flex gap-2 px-4"
         onSubmit={(e) => {
@@ -128,6 +162,9 @@ export default function Collections() {
         </section>
       ))}
 
+        </>
+      )}
+
       {menuFor && (
         <CollectionSheet
           collection={menuFor}
@@ -135,6 +172,58 @@ export default function Collections() {
         />
       )}
     </div>
+  );
+}
+
+function Franchises({
+  data,
+  isLoading,
+  byId,
+}: {
+  data: Awaited<ReturnType<typeof api.listFranchises>> | undefined;
+  isLoading: boolean;
+  byId: Map<number, import("../api").Title>;
+}) {
+  if (isLoading)
+    return <p className="px-4 text-sm text-muted">Loading…</p>;
+  if (!data?.length)
+    return (
+      <p className="px-4 text-sm text-muted">
+        No franchises yet. They appear when two or more matched movies belong
+        to the same TMDB collection — run Fetch posters in Settings to fill
+        this in for titles matched before this update.
+      </p>
+    );
+  const nexts = data
+    .map((f) => ({ f, t: f.next_title_id != null ? byId.get(f.next_title_id) : undefined }))
+    .filter((x) => x.t);
+  return (
+    <>
+      {nexts.length > 0 && (
+        <section className="mb-8">
+          <SectionHeader title="Next in the series" count={nexts.length} />
+          <div className="flex gap-3 overflow-x-auto px-4 pb-1">
+            {nexts.map(({ f, t }) => (
+              <div key={f.franchise_id} className="w-28 shrink-0 sm:w-36">
+                <PosterCard title={t!} />
+                <p className="mt-1 truncate text-[11px] text-muted">{f.name}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      {data.map((f) => (
+        <section key={f.franchise_id} className="mb-8">
+          <SectionHeader title={f.name} count={f.title_ids.length} />
+          <div className="grid grid-cols-3 gap-3 px-4 sm:grid-cols-4 lg:grid-cols-6">
+            {f.title_ids.map((id) => {
+              const t = byId.get(id);
+              return t ? <PosterCard key={id} title={t} /> : null;
+            })}
+          </div>
+        </section>
+      ))}
+    </>
   );
 }
 

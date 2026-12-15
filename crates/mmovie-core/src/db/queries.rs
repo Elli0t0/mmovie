@@ -1,4 +1,4 @@
-use super::models::{Library, Title};
+use super::models::{Franchise, Library, Title};
 use crate::error::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -89,7 +89,7 @@ pub fn get_title_details(conn: &Connection, title_id: i64) -> Result<Option<Titl
         .query_row(
             "SELECT id, kind, title, original_title, year, tmdb_id, overview, tagline, \
              runtime_min, genres, cast_json, tmdb_rating, poster_path, backdrop_path, \
-             match_status, added_at, release_date FROM titles WHERE id = ?1",
+             match_status, added_at, release_date, franchise_id, franchise_name FROM titles WHERE id = ?1",
             params![title_id],
             |r| {
                 Ok(super::models::Title {
@@ -110,6 +110,8 @@ pub fn get_title_details(conn: &Connection, title_id: i64) -> Result<Option<Titl
                     match_status: r.get(14)?,
                     added_at: r.get(15)?,
                     release_date: r.get(16)?,
+                    franchise_id: r.get(17)?,
+                    franchise_name: r.get(18)?,
                 })
             },
         )
@@ -485,7 +487,7 @@ pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<Title>
     let sql = format!(
         "SELECT t.id, t.kind, t.title, t.original_title, t.year, t.tmdb_id, t.overview, t.tagline, \
          t.runtime_min, t.genres, t.cast_json, t.tmdb_rating, t.poster_path, t.backdrop_path, \
-         t.match_status, t.added_at, t.release_date FROM titles t \
+         t.match_status, t.added_at, t.release_date, t.franchise_id, t.franchise_name FROM titles t \
          LEFT JOIN user_data ud ON ud.title_id = t.id \
          WHERE (?1 IS NULL OR t.kind = ?1) \
          AND (?2 IS NULL OR t.title LIKE '%' || ?2 || '%' ESCAPE '\\' \
@@ -549,6 +551,8 @@ pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<Title>
                 match_status: r.get(14)?,
                 added_at: r.get(15)?,
                 release_date: r.get(16)?,
+                franchise_id: r.get(17)?,
+                franchise_name: r.get(18)?,
             })
         },
     )?;
@@ -570,6 +574,54 @@ pub fn list_genres(conn: &Connection) -> Result<Vec<String>> {
     for row in rows {
         out.push(row?);
     }
+    Ok(out)
+}
+
+/// Franchises (TMDB collections) with >= 2 titles that have an available
+/// file. Titles sorted by release year; `next_title_id` is the first
+/// unwatched one (a file with no watched state) in that order.
+pub fn list_franchises(conn: &Connection) -> Result<Vec<Franchise>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.franchise_id, t.franchise_name, t.id, \
+         EXISTS (SELECT 1 FROM title_files tf \
+                 LEFT JOIN watch_state w ON w.file_id = tf.file_id \
+                 WHERE tf.title_id = t.id AND COALESCE(w.is_watched, 0) = 0) \
+         FROM titles t \
+         WHERE t.franchise_id IS NOT NULL \
+         AND EXISTS (SELECT 1 FROM title_files tf WHERE tf.title_id = t.id) \
+         ORDER BY t.franchise_name COLLATE NOCASE, t.franchise_id, \
+                  t.year IS NULL, t.year, t.release_date, t.title COLLATE NOCASE, t.id",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, bool>(3)?,
+        ))
+    })?;
+    let mut out: Vec<Franchise> = Vec::new();
+    for row in rows {
+        let (fid, name, tid, unwatched) = row?;
+        match out
+            .last_mut()
+            .filter(|f: &&mut Franchise| f.franchise_id == fid)
+        {
+            Some(f) => {
+                f.title_ids.push(tid);
+                if f.next_title_id.is_none() && unwatched {
+                    f.next_title_id = Some(tid);
+                }
+            }
+            None => out.push(Franchise {
+                franchise_id: fid,
+                name: name.unwrap_or_default(),
+                title_ids: vec![tid],
+                next_title_id: unwatched.then_some(tid),
+            }),
+        }
+    }
+    out.retain(|f| f.title_ids.len() >= 2);
     Ok(out)
 }
 
@@ -910,6 +962,41 @@ mod continue_tests {
         )
         .unwrap();
         assert_eq!(names(&out), vec!["Rated", "NoRating"]);
+    }
+
+    #[test]
+    fn list_franchises_groups_sorts_and_next_unwatched() {
+        let (conn, lib) = list_setup();
+        let two = add_movie(&conn, lib, "Saga Two", "matched");
+        let one = add_movie(&conn, lib, "Saga One", "matched");
+        let solo = add_movie(&conn, lib, "Solo", "matched");
+        for (id, year, fid, name) in [
+            (two, 2003, 9, "Saga Collection"),
+            (one, 2001, 9, "Saga Collection"),
+            (solo, 2010, 10, "Solo Collection"),
+        ] {
+            conn.execute(
+                "UPDATE titles SET year = ?1, franchise_id = ?2, franchise_name = ?3 WHERE id = ?4",
+                params![year, fid, name, id],
+            )
+            .unwrap();
+        }
+        // Mark the first (by year) watched -> next is the sequel.
+        let fid: i64 = conn
+            .query_row("SELECT id FROM files WHERE title_id = ?1", [one], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        conn.execute(
+            "INSERT INTO watch_state (file_id, is_watched) VALUES (?1, 1)",
+            [fid],
+        )
+        .unwrap();
+        let fr = list_franchises(&conn).unwrap();
+        assert_eq!(fr.len(), 1);
+        assert_eq!(fr[0].name, "Saga Collection");
+        assert_eq!(fr[0].title_ids, vec![one, two]);
+        assert_eq!(fr[0].next_title_id, Some(two));
     }
 
     #[test]
