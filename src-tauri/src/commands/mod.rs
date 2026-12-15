@@ -112,6 +112,13 @@ pub fn list_genres(state: State<'_, AppState>) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
+pub fn list_franchises(
+    state: State<'_, AppState>,
+) -> Result<Vec<mmovie_core::db::models::Franchise>, String> {
+    queries::list_franchises(&state.lock_db()).map_err(err)
+}
+
+#[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Result<HashMap<String, String>, String> {
     let conn = state.lock_db();
     let mut stmt = conn

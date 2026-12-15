@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.3.0] - 2026-12-15
+
+### Added (G4 Franchises, awaiting phone acceptance)
+- TMDB collection stored on match; Collections Franchises tab with
+  Next in the series. Existing titles need re-match to populate.
+
 ## [0.2.10] - 2026-12-15
 
 ### Changed (G3 Details v2, awaiting phone acceptance)

@@ -97,6 +97,8 @@ pub struct MatchFields {
     pub rating: Option<f64>,
     pub poster: Option<String>,
     pub backdrop: Option<String>,
+    pub franchise_id: Option<i64>,
+    pub franchise_name: Option<String>,
 }
 
 impl MatchFields {
@@ -115,6 +117,8 @@ impl MatchFields {
             rating: d.vote_average,
             poster,
             backdrop,
+            franchise_id: d.belongs_to_collection.as_ref().map(|c| c.id),
+            franchise_name: d.belongs_to_collection.as_ref().map(|c| c.name.clone()),
         }
     }
     fn from_tv(d: &TvDetails, poster: Option<String>, backdrop: Option<String>) -> Self {
@@ -132,6 +136,8 @@ impl MatchFields {
             rating: d.vote_average,
             poster,
             backdrop,
+            franchise_id: None,
+            franchise_name: None,
         }
     }
 }
@@ -218,7 +224,8 @@ fn save_match(
          overview = ?5, tagline = ?6, runtime_min = ?7, genres = ?8, cast_json = ?9, \
          tmdb_rating = ?10, poster_path = COALESCE(?11, poster_path), \
          backdrop_path = COALESCE(?12, backdrop_path), match_status = ?13, \
-         release_date = COALESCE(?14, release_date) WHERE id = ?15",
+         release_date = COALESCE(?14, release_date), franchise_id = ?15, \
+         franchise_name = ?16 WHERE id = ?17",
         params![
             f.tmdb_id,
             f.title,
@@ -234,6 +241,8 @@ fn save_match(
             f.backdrop,
             status,
             f.release_date,
+            f.franchise_id,
+            f.franchise_name,
             target
         ],
     )?;
@@ -563,6 +572,8 @@ mod tests {
             rating: Some(8.0),
             poster: Some("posters/x.jpg".into()),
             backdrop: None,
+            franchise_id: Some(77),
+            franchise_name: Some("Invincible Collection".into()),
         }
     }
 

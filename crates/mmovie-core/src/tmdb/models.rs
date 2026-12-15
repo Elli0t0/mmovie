@@ -50,6 +50,12 @@ pub struct Credits {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct CollectionRef {
+    pub id: i64,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct MovieDetails {
     pub id: i64,
     pub title: String,
@@ -73,6 +79,8 @@ pub struct MovieDetails {
     pub release_date: Option<String>,
     #[serde(default)]
     pub credits: Credits,
+    #[serde(default)]
+    pub belongs_to_collection: Option<CollectionRef>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -150,10 +158,12 @@ mod tests {
     fn parse_movie_details_fixture() {
         let json = r#"{"id":27205,"title":"Inception","runtime":148,
             "genres":[{"id":28,"name":"Action"}],
+            "belongs_to_collection":{"id":10,"name":"Inception Collection"},
             "credits":{"cast":[{"name":"Leonardo DiCaprio","character":"Cobb",
             "profile_path":"/x.jpg"}]}}"#;
         let d: MovieDetails = serde_json::from_str(json).unwrap();
         assert_eq!(d.runtime, Some(148));
+        assert_eq!(d.belongs_to_collection.as_ref().map(|c| c.id), Some(10));
         assert_eq!(d.genres[0].name, "Action");
         assert_eq!(d.credits.cast[0].character.as_deref(), Some("Cobb"));
     }
