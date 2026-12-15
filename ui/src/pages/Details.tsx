@@ -20,6 +20,16 @@ function parseJson<T>(s: string | null, fallback: T): T {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** "#rrggbb" -> rgba() darkened toward black, or null if invalid. */
+function ambientTint(hex: string | null, alpha: number, darken = 0.45): string | null {
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return null;
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) =>
+    Math.round(v * darken),
+  );
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 type CastMember = { name: string; character: string | null; profile?: string | null };
 
 function CastAvatar({ member }: { member: CastMember }) {
@@ -119,8 +129,18 @@ export default function Details() {
   const primaryEp = nextUp ?? firstEp;
   const showFix = fixOpen ?? (t.match_status === "pending" || t.match_status === "not_found");
 
+  const ambient = ambientTint(t.ambient_rgb, 0.85);
+  const ambientSoft = ambientTint(t.ambient_rgb, 0.35, 0.7);
   return (
-    <div>
+    <div
+      style={
+        ambient
+          ? {
+              backgroundImage: `linear-gradient(180deg, ${ambient} 0px, ${ambientSoft} 420px, transparent 720px)`,
+            }
+          : undefined
+      }
+    >
       {backButton}
       {backdrop && (
         <div className="relative h-[52dvh] min-h-[320px] overflow-hidden bg-surface sm:h-[60dvh]">

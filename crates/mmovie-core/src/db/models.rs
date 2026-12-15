@@ -29,6 +29,7 @@ pub struct Title {
     pub added_at: i64,
     pub franchise_id: Option<i64>,
     pub franchise_name: Option<String>,
+    pub ambient_rgb: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

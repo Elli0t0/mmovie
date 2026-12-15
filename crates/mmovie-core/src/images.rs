@@ -88,3 +88,114 @@ impl ImageCache {
         Ok(())
     }
 }
+
+/// Dominant (vibrant-weighted) color of a JPEG as "#rrggbb".
+/// Samples pixels, buckets by 4 bits/channel, scores buckets by
+/// count × (0.3 + saturation) so a grey/black background does not
+/// always win over the poster's actual color.
+pub fn dominant_color_jpeg(bytes: &[u8]) -> Option<String> {
+    let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
+    let pixels = decoder.decode().ok()?;
+    let info = decoder.info()?;
+    let channels = match info.pixel_format {
+        jpeg_decoder::PixelFormat::L8 => 1,
+        jpeg_decoder::PixelFormat::L16 => 2,
+        jpeg_decoder::PixelFormat::RGB24 => 3,
+        jpeg_decoder::PixelFormat::CMYK32 => 4,
+    };
+    dominant_from_pixels(&pixels, channels)
+}
+
+fn dominant_from_pixels(pixels: &[u8], channels: usize) -> Option<String> {
+    if channels == 0 || pixels.len() < channels {
+        return None;
+    }
+    // bucket -> (count, sum r, sum g, sum b)
+    let mut buckets = std::collections::HashMap::<(u8, u8, u8), (u64, u64, u64, u64)>::new();
+    let total = pixels.len() / channels;
+    let step = (total / 4096).max(1);
+    let mut i = 0;
+    while i < total {
+        let px = &pixels[i * channels..i * channels + channels];
+        let (r, g, b) = match channels {
+            1 => (px[0], px[0], px[0]),
+            2 => (px[0], px[0], px[0]),
+            4 => {
+                let (c, m, y, k) = (px[0] as u32, px[1] as u32, px[2] as u32, px[3] as u32);
+                (
+                    ((255 - c) * (255 - k) / 255) as u8,
+                    ((255 - m) * (255 - k) / 255) as u8,
+                    ((255 - y) * (255 - k) / 255) as u8,
+                )
+            }
+            _ => (px[0], px[1], px[2]),
+        };
+        let e = buckets.entry((r >> 4, g >> 4, b >> 4)).or_default();
+        e.0 += 1;
+        e.1 += r as u64;
+        e.2 += g as u64;
+        e.3 += b as u64;
+        i += step;
+    }
+    let (_, (count, sr, sg, sb)) = buckets.into_iter().max_by(|a, b| {
+        let score = |v: &(u64, u64, u64, u64)| {
+            let (r, g, b) = (v.1 / v.0, v.2 / v.0, v.3 / v.0);
+            let max = r.max(g).max(b) as f64;
+            let min = r.min(g).min(b) as f64;
+            let sat = if max == 0.0 { 0.0 } else { (max - min) / max };
+            v.0 as f64 * (0.3 + sat)
+        };
+        score(&a.1)
+            .partial_cmp(&score(&b.1))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    })?;
+    Some(format!(
+        "#{:02x}{:02x}{:02x}",
+        sr / count,
+        sg / count,
+        sb / count
+    ))
+}
+
+impl ImageCache {
+    /// Ambient color of a cached poster (relative path), if readable.
+    pub fn ambient_for(&self, rel: &str) -> Option<String> {
+        let bytes = std::fs::read(self.dir.join(rel)).ok()?;
+        dominant_color_jpeg(&bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dominant_prefers_vibrant_over_grey() {
+        // 75% grey, 25% red -> red wins on saturation weight.
+        let mut px = Vec::new();
+        for _ in 0..300 {
+            px.extend_from_slice(&[120, 120, 120]);
+        }
+        for _ in 0..100 {
+            px.extend_from_slice(&[210, 30, 40]);
+        }
+        assert_eq!(dominant_from_pixels(&px, 3).as_deref(), Some("#d21e28"));
+        assert_eq!(dominant_from_pixels(&[], 3), None);
+        assert_eq!(dominant_color_jpeg(b"not a jpeg"), None);
+    }
+
+    #[test]
+    fn dominant_decodes_synthetic_jpeg() {
+        // 32x32 solid (200,30,40) JPEG generated with Pillow.
+        const JPEG: &[u8] = include!("test_poster_jpeg.inc");
+        let color = dominant_color_jpeg(JPEG).unwrap();
+        let (r, g, b) = (
+            u8::from_str_radix(&color[1..3], 16).unwrap(),
+            u8::from_str_radix(&color[3..5], 16).unwrap(),
+            u8::from_str_radix(&color[5..7], 16).unwrap(),
+        );
+        assert!((r as i32 - 200).abs() < 12, "{color}");
+        assert!((g as i32 - 30).abs() < 12, "{color}");
+        assert!((b as i32 - 40).abs() < 12, "{color}");
+    }
+}
