@@ -225,7 +225,7 @@ export default function Details() {
               className="min-h-11 shrink-0 whitespace-nowrap rounded-full border border-border px-4 text-sm"
               onClick={() => setListOpen(true)}
             >
-              + List
+              {data.watchlist ? "✓ Watchlist" : "+ Watchlist"}
             </button>
             {!isSeries && data.file_id != null && (
               <button
@@ -456,6 +456,18 @@ export default function Details() {
       </div>
       <Sheet open={listOpen} onClose={() => setListOpen(false)} title="Add to list">
         <div className="flex flex-wrap gap-2">
+          <button
+            aria-pressed={data.watchlist}
+            onClick={() =>
+              api.setWatchlist(titleId, !data.watchlist).then(() => {
+                invalidateDetails();
+                qc.invalidateQueries({ queryKey: ["watchlist"] });
+              })
+            }
+            className={`min-h-11 rounded-full px-4 text-sm ${data.watchlist ? "bg-gold font-medium text-black" : "bg-surface text-muted"}`}
+          >
+            {data.watchlist ? "✓ " : "+ "}Watchlist
+          </button>
           {collections.data?.map((c) => {
             const on = data.collection_ids.includes(c.id);
             return (

@@ -129,6 +129,37 @@ pub fn recap_stats(state: State<'_, AppState>) -> Result<queries::RecapStats, St
 }
 
 #[tauri::command]
+pub fn set_watchlist(state: State<'_, AppState>, title_id: i64, on: bool) -> Result<(), String> {
+    queries::set_watchlist(&state.lock_db(), title_id, on).map_err(err)
+}
+
+#[tauri::command]
+pub fn list_watchlist(
+    state: State<'_, AppState>,
+) -> Result<Vec<mmovie_core::db::models::Title>, String> {
+    queries::list_watchlist(&state.lock_db()).map_err(err)
+}
+
+#[tauri::command]
+pub fn import_letterboxd(
+    state: State<'_, AppState>,
+    csv: String,
+) -> Result<queries::ImportSummary, String> {
+    let mut conn = state.lock_db();
+    queries::import_letterboxd(&mut conn, &csv).map_err(err)
+}
+
+#[tauri::command]
+pub fn list_imported(state: State<'_, AppState>) -> Result<Vec<queries::ImportedEntry>, String> {
+    queries::list_imported(&state.lock_db()).map_err(err)
+}
+
+#[tauri::command]
+pub fn delete_imported(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    queries::delete_imported(&state.lock_db(), id).map_err(err)
+}
+
+#[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Result<HashMap<String, String>, String> {
     let conn = state.lock_db();
     let mut stmt = conn

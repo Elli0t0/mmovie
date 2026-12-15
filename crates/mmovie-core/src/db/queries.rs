@@ -81,6 +81,7 @@ pub struct TitleDetails {
     pub rating: Option<f64>,
     pub notes: Option<String>,
     pub favorite: bool,
+    pub watchlist: bool,
     pub collection_ids: Vec<i64>,
 }
 
@@ -168,20 +169,21 @@ pub fn get_title_details(conn: &Connection, title_id: i64) -> Result<Option<Titl
         .optional()?
         .unwrap_or((None, 0.0, 0.0, false));
 
-    let (rating, notes, favorite) = conn
+    let (rating, notes, favorite, watchlist) = conn
         .query_row(
-            "SELECT rating, notes, favorite FROM user_data WHERE title_id = ?1",
+            "SELECT rating, notes, favorite, watchlist FROM user_data WHERE title_id = ?1",
             params![title_id],
             |r| {
                 Ok((
                     r.get::<_, Option<f64>>(0)?,
                     r.get::<_, Option<String>>(1)?,
                     r.get::<_, i64>(2)? != 0,
+                    r.get::<_, i64>(3)? != 0,
                 ))
             },
         )
         .optional()?
-        .unwrap_or((None, None, false));
+        .unwrap_or((None, None, false, false));
 
     let mut collection_ids = Vec::new();
     {
@@ -203,6 +205,7 @@ pub fn get_title_details(conn: &Connection, title_id: i64) -> Result<Option<Titl
         rating,
         notes,
         favorite,
+        watchlist,
         collection_ids,
     }))
 }
@@ -782,6 +785,224 @@ pub fn list_franchises(conn: &Connection) -> Result<Vec<Franchise>> {
     Ok(out)
 }
 
+// ---- G7: watchlist + Letterboxd import ----
+
+/// Toggle the watchlist flag (creates the user_data row if needed;
+/// rating/notes/favorite are left untouched).
+pub fn set_watchlist(conn: &Connection, title_id: i64, on: bool) -> Result<()> {
+    conn.execute(
+        "INSERT INTO user_data (title_id, watchlist) VALUES (?1, ?2) \
+         ON CONFLICT(title_id) DO UPDATE SET watchlist = excluded.watchlist",
+        params![title_id, on as i64],
+    )?;
+    Ok(())
+}
+
+/// Watchlisted titles that have an available file, newest flag first
+/// (added_at order; user_data has no timestamp column).
+pub fn list_watchlist(conn: &Connection) -> Result<Vec<Title>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, t.kind, t.title, t.original_title, t.year, t.tmdb_id, t.overview, t.tagline, \
+         t.runtime_min, t.genres, t.cast_json, t.tmdb_rating, t.poster_path, t.backdrop_path, \
+         t.match_status, t.added_at, t.release_date, t.franchise_id, t.franchise_name, t.ambient_rgb \
+         FROM titles t JOIN user_data ud ON ud.title_id = t.id AND ud.watchlist = 1 \
+         WHERE EXISTS (SELECT 1 FROM title_files tf WHERE tf.title_id = t.id) \
+         ORDER BY t.title COLLATE NOCASE, t.id",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Title {
+            id: r.get(0)?,
+            kind: r.get(1)?,
+            title: r.get(2)?,
+            original_title: r.get(3)?,
+            year: r.get(4)?,
+            tmdb_id: r.get(5)?,
+            overview: r.get(6)?,
+            tagline: r.get(7)?,
+            runtime_min: r.get(8)?,
+            genres: r.get(9)?,
+            cast_json: r.get(10)?,
+            tmdb_rating: r.get(11)?,
+            poster_path: r.get(12)?,
+            backdrop_path: r.get(13)?,
+            match_status: r.get(14)?,
+            added_at: r.get(15)?,
+            release_date: r.get(16)?,
+            franchise_id: r.get(17)?,
+            franchise_name: r.get(18)?,
+            ambient_rgb: r.get(19)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ImportedEntry {
+    pub id: i64,
+    pub name: String,
+    pub year: Option<i64>,
+    pub uri: Option<String>,
+    /// Library title matched live by title + year; None = not in library.
+    pub title_id: Option<i64>,
+    pub poster_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ImportSummary {
+    pub imported: usize,
+    pub owned: usize,
+    pub not_in_library: usize,
+}
+
+/// Minimal RFC-4180 CSV row splitter: quoted fields, "" escapes,
+/// commas/newlines inside quotes, CRLF.
+fn parse_csv_rows(text: &str) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut field = String::new();
+    let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
+    let mut in_quotes = false;
+    while let Some(c) = chars.next() {
+        if in_quotes {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    field.push('"');
+                    chars.next();
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                field.push(c);
+            }
+        } else {
+            match c {
+                '"' if field.is_empty() => in_quotes = true,
+                ',' => row.push(std::mem::take(&mut field)),
+                '\n' => {
+                    row.push(std::mem::take(&mut field));
+                    rows.push(std::mem::take(&mut row));
+                }
+                '\r' => {}
+                _ => field.push(c),
+            }
+        }
+    }
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        rows.push(row);
+    }
+    rows
+}
+
+/// Parse a Letterboxd CSV export (watchlist.csv / watched.csv /
+/// ratings.csv): header row with Name, Year, Letterboxd URI columns
+/// in any position. Returns (name, year, uri) per non-empty row.
+/// One parsed Letterboxd row: (name, year, uri).
+pub type LetterboxdRow = (String, Option<i64>, Option<String>);
+
+pub fn parse_letterboxd_csv(text: &str) -> Result<Vec<LetterboxdRow>> {
+    let rows = parse_csv_rows(text);
+    let header = rows
+        .first()
+        .ok_or_else(|| crate::error::CoreError::Other("empty CSV file".into()))?;
+    let col = |names: &[&str]| {
+        header
+            .iter()
+            .position(|h| names.iter().any(|n| h.trim().eq_ignore_ascii_case(n)))
+    };
+    let name_i = col(&["Name", "Title"]).ok_or_else(|| {
+        crate::error::CoreError::Other("no Name column — is this a Letterboxd CSV export?".into())
+    })?;
+    let year_i = col(&["Year"]);
+    let uri_i = col(&["Letterboxd URI", "URI", "URL"]);
+    let mut out = Vec::new();
+    for row in rows.iter().skip(1) {
+        let name = row
+            .get(name_i)
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        if name.is_empty() {
+            continue;
+        }
+        let year = year_i
+            .and_then(|i| row.get(i))
+            .and_then(|s| s.trim().parse::<i64>().ok())
+            .filter(|y| (1800..=2200).contains(y));
+        let uri = uri_i
+            .and_then(|i| row.get(i))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        out.push((name, year, uri));
+    }
+    Ok(out)
+}
+
+/// Import Letterboxd entries (idempotent by name+year) and report how
+/// many are already in the library.
+pub fn import_letterboxd(conn: &mut Connection, text: &str) -> Result<ImportSummary> {
+    let entries = parse_letterboxd_csv(text)?;
+    let tx = conn.transaction()?;
+    for (name, year, uri) in &entries {
+        tx.execute(
+            "INSERT INTO imported_watchlist (name, year, uri) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(name COLLATE NOCASE, COALESCE(year, 0)) \
+             DO UPDATE SET uri = COALESCE(excluded.uri, imported_watchlist.uri)",
+            params![name, year, uri],
+        )?;
+    }
+    tx.commit()?;
+    let all = list_imported(conn)?;
+    let owned = all.iter().filter(|e| e.title_id.is_some()).count();
+    Ok(ImportSummary {
+        imported: entries.len(),
+        owned,
+        not_in_library: all.len() - owned,
+    })
+}
+
+/// Imported entries with live ownership match: title/original/parsed
+/// title equal (case-insensitive) and year equal when both known,
+/// and the title has an available file.
+pub fn list_imported(conn: &Connection) -> Result<Vec<ImportedEntry>> {
+    let mut stmt = conn.prepare(
+        "SELECT i.id, i.name, i.year, i.uri, t.id, t.poster_path \
+         FROM imported_watchlist i \
+         LEFT JOIN titles t ON t.id = ( \
+           SELECT t2.id FROM titles t2 \
+           WHERE (t2.title = i.name COLLATE NOCASE \
+                  OR t2.original_title = i.name COLLATE NOCASE \
+                  OR t2.parsed_title = i.name COLLATE NOCASE) \
+             AND (i.year IS NULL OR t2.year IS NULL OR t2.year = i.year) \
+             AND EXISTS (SELECT 1 FROM title_files tf WHERE tf.title_id = t2.id) \
+           ORDER BY t2.id LIMIT 1) \
+         ORDER BY i.name COLLATE NOCASE, i.year",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(ImportedEntry {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            year: r.get(2)?,
+            uri: r.get(3)?,
+            title_id: r.get(4)?,
+            poster_path: r.get(5)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+pub fn delete_imported(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute("DELETE FROM imported_watchlist WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod continue_tests {
     use super::*;
@@ -1284,5 +1505,87 @@ mod continue_tests {
         set_file_watched(&conn, fid, false).unwrap();
         set_file_watched(&conn, fid, true).unwrap();
         assert_eq!(list_watch_log(&conn, 10).unwrap().len(), 2);
+    }
+    // ---- G7: watchlist + Letterboxd import ----
+
+    #[test]
+    fn watchlist_toggle_keeps_user_data() {
+        let (conn, lib) = list_setup();
+        let id = add_movie(&conn, lib, "Dune", "matched");
+        set_user_data(&conn, id, Some(9.0), Some("great"), true).unwrap();
+        set_watchlist(&conn, id, true).unwrap();
+        let wl = list_watchlist(&conn).unwrap();
+        assert_eq!(names(&wl), vec!["Dune"]);
+        let d = get_title_details(&conn, id).unwrap().unwrap();
+        assert!(d.watchlist && d.favorite && d.rating == Some(9.0));
+        // Saving rating/favorite must not clear the watchlist flag.
+        set_user_data(&conn, id, Some(8.0), None, false).unwrap();
+        assert!(get_title_details(&conn, id).unwrap().unwrap().watchlist);
+        set_watchlist(&conn, id, false).unwrap();
+        assert!(list_watchlist(&conn).unwrap().is_empty());
+        // Toggle with no prior user_data row.
+        let id2 = add_movie(&conn, lib, "Arrival", "matched");
+        set_watchlist(&conn, id2, true).unwrap();
+        assert_eq!(names(&list_watchlist(&conn).unwrap()), vec!["Arrival"]);
+    }
+
+    #[test]
+    fn letterboxd_csv_parse_quoted_and_reordered() {
+        let csv = "Letterboxd URI,Year,Name,Date\r\n\
+                   https://boxd.it/2a9k,2021,\"Dune: Part, One\",2024-01-01\r\n\
+                   https://boxd.it/xyz,,\"Quote \"\"Film\"\"\",2024-01-02\r\n\
+                   ,1999,,\r\n";
+        let rows = parse_letterboxd_csv(csv).unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "Dune: Part, One".to_string(),
+                    Some(2021),
+                    Some("https://boxd.it/2a9k".to_string())
+                ),
+                (
+                    "Quote \"Film\"".to_string(),
+                    None,
+                    Some("https://boxd.it/xyz".to_string())
+                ),
+            ]
+        );
+        assert!(parse_letterboxd_csv("Foo,Bar\n1,2\n").is_err());
+        assert!(parse_letterboxd_csv("").is_err());
+    }
+
+    #[test]
+    fn letterboxd_import_matches_owned_by_title_year() {
+        let (mut conn, lib) = list_setup();
+        let dune = add_movie(&conn, lib, "Dune", "matched");
+        conn.execute("UPDATE titles SET year = 2021 WHERE id = ?1", [dune])
+            .unwrap();
+        // Same title, wrong year in library only -> not owned.
+        let csv = "Date,Name,Year,Letterboxd URI\n\
+                   2024-01-01,Dune,2021,https://boxd.it/a\n\
+                   2024-01-01,Dune,1984,https://boxd.it/b\n\
+                   2024-01-01,Not Owned,2000,https://boxd.it/c\n";
+        let s = import_letterboxd(&mut conn, csv).unwrap();
+        assert_eq!(
+            s,
+            ImportSummary {
+                imported: 3,
+                owned: 1,
+                not_in_library: 2
+            }
+        );
+        // Re-import is idempotent.
+        let s2 = import_letterboxd(&mut conn, csv).unwrap();
+        assert_eq!(s2.imported, 3);
+        assert_eq!(list_imported(&conn).unwrap().len(), 3);
+        let owned: Vec<_> = list_imported(&conn)
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.title_id.is_some())
+            .collect();
+        assert_eq!(owned[0].title_id, Some(dune));
+        delete_imported(&conn, owned[0].id).unwrap();
+        assert_eq!(list_imported(&conn).unwrap().len(), 2);
     }
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Collection } from "../api";
 import PosterCard from "../components/PosterCard";
@@ -51,7 +52,10 @@ export default function Collections() {
 
   return (
     <div className="ambient-cool min-h-full py-4">
-      <h1 className="page-title px-4 pb-4">Collections</h1>
+      <div className="flex items-baseline justify-between px-4 pb-4">
+        <h1 className="page-title">Collections</h1>
+        <Link to="/watchlist" className="text-sm text-accent">Watchlist</Link>
+      </div>
       <div className="mb-6 flex gap-2 px-4" role="tablist" aria-label="Collections">
         {(
           [

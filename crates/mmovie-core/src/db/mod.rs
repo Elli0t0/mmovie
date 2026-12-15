@@ -14,6 +14,7 @@ const MIGRATIONS_SLICE: &[M<'_>] = &[
     M::up(include_str!("../../migrations/0004_franchise.sql")),
     M::up(include_str!("../../migrations/0005_watch_log.sql")),
     M::up(include_str!("../../migrations/0006_ambient_rgb.sql")),
+    M::up(include_str!("../../migrations/0007_watchlist.sql")),
 ];
 const MIGRATIONS: Migrations<'_> = Migrations::from_slice(MIGRATIONS_SLICE);
 

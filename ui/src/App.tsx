@@ -13,6 +13,7 @@ const Details = lazy(() => import("./pages/Details"));
 const Collections = lazy(() => import("./pages/Collections"));
 const Diary = lazy(() => import("./pages/Diary"));
 const Recap = lazy(() => import("./pages/Recap"));
+const Watchlist = lazy(() => import("./pages/Watchlist"));
 
 const tabs = [
   { to: "/", label: "Home", Icon: HomeIcon },
@@ -106,6 +107,7 @@ export default function App() {
             <Route path="/collections" element={<Collections />} />
             <Route path="/diary" element={<Diary />} />
             <Route path="/recap" element={<Recap />} />
+            <Route path="/watchlist" element={<Watchlist />} />
             <Route path="/title/:id" element={<Details />} />
           </Routes>
           </Suspense>

@@ -98,7 +98,7 @@ function Hero({ picks, cont }: { picks: Title[]; cont: ContinueItem[] }) {
   const backdrop = useImg(pick.backdrop_path);
   const poster = useImg(pick.poster_path);
   const collections = useQuery({ queryKey: ["collections"], queryFn: api.listCollections, enabled: listOpen });
-  const details = useQuery({ queryKey: ["details", pick.id], queryFn: () => api.getDetails(pick.id), enabled: listOpen });
+  const details = useQuery({ queryKey: ["details", pick.id], queryFn: () => api.getDetails(pick.id) });
 
   useEffect(() => {
     if (paused || picks.length < 2) return;
@@ -142,7 +142,7 @@ function Hero({ picks, cont }: { picks: Title[]; cont: ContinueItem[] }) {
         <div className="flex gap-2">
           <button onClick={onPlay} className="min-h-11 flex-1 rounded-full bg-white px-5 text-sm font-medium text-black">▶ Play</button>
           <Link to={`/title/${pick.id}`} className="grid min-h-11 place-items-center rounded-full border border-border px-5 text-sm">Details</Link>
-          <button onClick={() => setListOpen(true)} className="min-h-11 rounded-full border border-border px-4 text-sm">+ List</button>
+          <button onClick={() => setListOpen(true)} className="min-h-11 rounded-full border border-border px-4 text-sm">{details.data?.watchlist ? "✓ Watchlist" : "+ Watchlist"}</button>
         </div>
         {picks.length > 1 && <div className="flex justify-center gap-1.5">{picks.map((p, i) => (
           <button key={p.id} aria-label={`Slide ${i + 1}`} onClick={() => setIdx(i)} className={`h-2 w-6 rounded ${i === cur ? "bg-text" : "bg-surface-2"}`} />
@@ -150,6 +150,11 @@ function Hero({ picks, cont }: { picks: Title[]; cont: ContinueItem[] }) {
       </div>
       <Sheet open={listOpen} onClose={() => setListOpen(false)} title="Add to list">
         <div className="flex flex-wrap gap-2 pb-2">
+          <button aria-pressed={details.data?.watchlist ?? false}
+            onClick={() => api.setWatchlist(pick.id, !(details.data?.watchlist ?? false)).then(() => { qc.invalidateQueries({ queryKey: ["details", pick.id] }); qc.invalidateQueries({ queryKey: ["watchlist"] }); })}
+            className={`min-h-11 rounded-full px-4 text-sm ${details.data?.watchlist ? "bg-gold font-medium text-black" : "bg-surface-2 text-muted"}`}>
+            {details.data?.watchlist ? "✓ " : "+ "}Watchlist
+          </button>
           {collections.data?.map((c) => {
             const on = details.data?.collection_ids.includes(c.id) ?? false;
             return <button key={c.id} aria-pressed={on} onClick={() => api.setCollectionItem(c.id, pick.id, !on).then(() => { qc.invalidateQueries({ queryKey: ["details", pick.id] }); qc.invalidateQueries({ queryKey: ["collections"] }); })}
