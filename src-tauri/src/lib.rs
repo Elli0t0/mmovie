@@ -11,6 +11,15 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let result = tauri::Builder::default()
+        // Phase 0: MMOVIE_PERF=1 turns on the frontend frame meter
+        // (localStorage.perf) — a Tauri window has no address bar for ?perf=1.
+        .on_page_load(|window, _payload| {
+            if std::env::var("MMOVIE_PERF").as_deref() == Ok("1") {
+                let _ = window.eval(
+                    "if(localStorage.getItem('perf')!=='1'){localStorage.setItem('perf','1');location.reload()}",
+                );
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("mmovie-android")
@@ -53,6 +62,7 @@ pub fn run() {
             commands::scan_library,
             commands::scan_library_entries,
             commands::list_titles,
+            commands::home_feed,
             commands::list_genres,
             commands::list_franchises,
             commands::list_watch_log,

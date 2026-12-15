@@ -20,3 +20,17 @@ Report each item ✅ / ❌, screenshot for anything visual.
 1. Add folder via Choose folder. 2. Play a movie (mpv opens).
 3. Pause, seek, close mpv. 4. Reopen title → Resume offered.
 5. Home Continue Watching shows it.
+
+## Phase 0 perf matrix (Arch, owner to fill)
+
+Run `scripts/perf-matrix.sh`, scroll Library 10 s per mode, record:
+
+| mode | fps avg | worst ms | blank window y/n |
+|---|---|---|---|
+| nodmabuf (current default) | | | |
+| default | | | |
+| x11 | | | |
+
+Do not change the `MMOVIE_GPU` default until these numbers exist.
+Seed a big library for scroll tests with `scripts/seed-fake-library.sh`
+(back up the DB first).

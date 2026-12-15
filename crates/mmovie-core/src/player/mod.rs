@@ -25,6 +25,7 @@ pub fn is_watched(p: Progress) -> bool {
 
 pub fn apply_progress(conn: &Connection, file_id: i64, p: Progress) -> Result<()> {
     let watched = is_watched(p);
+    let already = watched && crate::db::queries::was_watched(conn, file_id);
     let progress = if watched { 0.0 } else { p.position.max(0.0) };
     conn.execute(
         "INSERT INTO watch_state (file_id, progress_seconds, duration_seconds, \
@@ -35,6 +36,9 @@ pub fn apply_progress(conn: &Connection, file_id: i64, p: Progress) -> Result<()
          is_watched = excluded.is_watched, last_played_at = unixepoch()",
         params![file_id, progress, p.duration, watched as i64],
     )?;
+    if watched && !already {
+        crate::db::queries::log_watch(conn, file_id)?;
+    }
     Ok(())
 }
 

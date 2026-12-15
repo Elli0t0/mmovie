@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.3.10] - 2026-12-15
+
+### Changed (Step 6 Phase 0+1)
+- Perf: sync image URLs, slim list data, home feed, fixed grid, ambient layer, backdrop thumbs.
+- Perf meter and MMOVIE_GPU switch.
+
 ## [0.3.9] - 2026-12-15
 
 ### Fixed

@@ -50,6 +50,7 @@ export default function Settings() {
   const invalidateLibrary = () => {
     qc.invalidateQueries({ queryKey: ["libraries"] });
     qc.invalidateQueries({ queryKey: ["titles"] });
+    qc.invalidateQueries({ queryKey: ["home"] });
     qc.invalidateQueries({ queryKey: ["continue"] });
     qc.invalidateQueries({ queryKey: ["stats"] });
     qc.invalidateQueries({ queryKey: ["collections"] });
@@ -146,6 +147,7 @@ export default function Settings() {
       toast.success("Image cache cleared.");
       qc.invalidateQueries({ queryKey: ["stats"] });
       qc.invalidateQueries({ queryKey: ["titles"] });
+      qc.invalidateQueries({ queryKey: ["home"] });
     },
     onError: (e) => toast.error(String(e)),
   });

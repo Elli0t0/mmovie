@@ -16,7 +16,8 @@ impl ImageCache {
         &self.dir
     }
 
-    /// `tmdb_path` like "/abc.jpg"; `kind` is "posters", "backdrops" or "cast".
+    /// `tmdb_path` like "/abc.jpg"; `kind` is "posters", "backdrops",
+    /// "backdrops_sm" (w780 tile thumb) or "cast".
     pub async fn ensure(
         &self,
         http: &reqwest::Client,
@@ -35,11 +36,7 @@ impl ImageCache {
             }
             let _ = std::fs::remove_file(&dest);
         }
-        let size = match kind {
-            "backdrops" => "w1280",
-            "cast" => "w185",
-            _ => "w500",
-        };
+        let size = tmdb_size(kind);
         let url = format!("https://image.tmdb.org/t/p/{size}/{file}");
         let bytes = http
             .get(&url)
@@ -78,14 +75,31 @@ impl ImageCache {
         walk(&self.dir)
     }
 
+    /// Is `rel` (e.g. "backdrops_sm/abc.jpg") already cached non-empty?
+    pub fn has_cached(&self, rel: &str) -> bool {
+        std::fs::metadata(self.dir.join(rel))
+            .map(|m| m.len() > 0)
+            .unwrap_or(false)
+    }
+
     pub fn clear(&self) -> Result<()> {
-        for kind in ["posters", "backdrops", "cast"] {
+        for kind in ["posters", "backdrops", "backdrops_sm", "cast"] {
             let d = self.dir.join(kind);
             if d.exists() {
                 std::fs::remove_dir_all(&d)?;
             }
         }
         Ok(())
+    }
+}
+
+/// TMDB image size per cache kind (Phase 1.6: tiles get w780, not w1280).
+fn tmdb_size(kind: &str) -> &'static str {
+    match kind {
+        "backdrops" => "w1280",
+        "backdrops_sm" => "w780",
+        "cast" => "w185",
+        _ => "w500",
     }
 }
 
@@ -168,6 +182,14 @@ impl ImageCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tmdb_sizes_per_kind() {
+        assert_eq!(tmdb_size("posters"), "w500");
+        assert_eq!(tmdb_size("backdrops"), "w1280");
+        assert_eq!(tmdb_size("backdrops_sm"), "w780");
+        assert_eq!(tmdb_size("cast"), "w185");
+    }
 
     #[test]
     fn dominant_prefers_vibrant_over_grey() {

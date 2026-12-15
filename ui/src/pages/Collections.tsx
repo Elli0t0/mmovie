@@ -1,4 +1,5 @@
 import { useState } from "react";
+import AmbientLayer from "../components/AmbientLayer";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Collection } from "../api";
@@ -51,7 +52,7 @@ export default function Collections() {
   };
 
   return (
-    <div className="ambient-cool min-h-full py-4">
+    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="relative py-4">
       <div className="flex items-baseline justify-between px-4 pb-4">
         <h1 className="page-title">Collections</h1>
         <Link to="/watchlist" className="text-sm text-accent">Watchlist</Link>
@@ -176,6 +177,7 @@ export default function Collections() {
         />
       )}
     </div>
+    </div>
   );
 }
 
@@ -186,7 +188,7 @@ function Franchises({
 }: {
   data: Awaited<ReturnType<typeof api.listFranchises>> | undefined;
   isLoading: boolean;
-  byId: Map<number, import("../api").Title>;
+  byId: Map<number, import("../api").TitleCard>;
 }) {
   if (isLoading)
     return <p className="px-4 text-sm text-muted">Loading…</p>;

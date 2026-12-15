@@ -69,3 +69,33 @@ pub struct MediaFile {
     pub episode_id: Option<i64>,
     pub missing: bool,
 }
+
+/// Slim list DTO (Phase 1.2): only what a card / hero tile needs.
+/// `list_titles` / `list_watchlist` / `home_feed` return this instead of
+/// the full `Title` (no overview / cast_json / genres over IPC per row).
+#[derive(Debug, Clone, Serialize)]
+pub struct TitleCard {
+    pub id: i64,
+    pub kind: String,
+    pub title: String,
+    pub year: Option<i64>,
+    pub runtime_min: Option<i64>,
+    pub tmdb_rating: Option<f64>,
+    pub imdb_rating: Option<f64>,
+    pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
+    pub match_status: String,
+    pub added_at: i64,
+    pub tagline: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HomeFeed {
+    pub recent_movies: Vec<TitleCard>,
+    pub recent_series: Vec<TitleCard>,
+    pub favorites: Vec<TitleCard>,
+    pub mosaic: Vec<TitleCard>,
+    pub hero: Vec<TitleCard>,
+    pub film_of_day: Option<TitleCard>,
+    pub on_this_day: Vec<TitleCard>,
+}

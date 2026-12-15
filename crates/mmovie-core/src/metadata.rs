@@ -325,6 +325,18 @@ async fn fetch_image(
     }
 }
 
+/// Download backdrop at both sizes: w1280 (hero/details) + w780 thumb
+/// (`backdrops_sm/`, tiles/continue cards). Returns (rel, failures).
+async fn fetch_backdrop(
+    images: &ImageCache,
+    tmdb: &Tmdb,
+    path: &Option<String>,
+) -> (Option<String>, usize) {
+    let (backdrop, bf) = fetch_image(images, tmdb, "backdrops", path).await;
+    let (_, tf) = fetch_image(images, tmdb, "backdrops_sm", path).await;
+    (backdrop, bf as usize + tf as usize)
+}
+
 enum Lookup {
     Hit(SearchHit),
     NoMatch,
@@ -451,10 +463,10 @@ pub async fn enrich_pending(
                             let (poster, pf) =
                                 fetch_image(images, tmdb, "posters", &d.poster_path).await;
                             let (backdrop, bf) =
-                                fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
+                                fetch_backdrop(images, tmdb, &d.backdrop_path).await;
                             let (cast, cf) =
                                 cast_json_with_photos(images, tmdb, &d.credits.cast).await;
-                            summary.images_failed += pf as usize + bf as usize + cf;
+                            summary.images_failed += pf as usize + bf + cf;
                             let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
                             let fields = MatchFields::from_tv(&d, poster, backdrop, cast, ambient);
                             let conn = db.lock().unwrap_or_else(|e| e.into_inner());
@@ -472,10 +484,10 @@ pub async fn enrich_pending(
                             let (poster, pf) =
                                 fetch_image(images, tmdb, "posters", &d.poster_path).await;
                             let (backdrop, bf) =
-                                fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
+                                fetch_backdrop(images, tmdb, &d.backdrop_path).await;
                             let (cast, cf) =
                                 cast_json_with_photos(images, tmdb, &d.credits.cast).await;
-                            summary.images_failed += pf as usize + bf as usize + cf;
+                            summary.images_failed += pf as usize + bf + cf;
                             let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
                             let fields =
                                 MatchFields::from_movie(&d, poster, backdrop, cast, ambient);
@@ -681,9 +693,9 @@ pub async fn repair_missing_posters(
             }
         };
         let (poster, pf) = fetch_image(images, tmdb, "posters", &poster_path).await;
-        let (backdrop, bf) = fetch_image(images, tmdb, "backdrops", &backdrop_path).await;
+        let (backdrop, bf) = fetch_backdrop(images, tmdb, &backdrop_path).await;
         let (cast, cf) = cast_json_with_photos(images, tmdb, &cast).await;
-        summary.images_failed += pf as usize + bf as usize + cf;
+        summary.images_failed += pf as usize + bf + cf;
         let has_cast_photo = cast.contains("\"profile\":\"cast/");
         let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
         if ambient.is_none() && poster.is_some() {
@@ -720,6 +732,61 @@ pub async fn repair_missing_posters(
     Ok(summary)
 }
 
+/// Backfill w780 backdrop thumbs (`backdrops_sm/`) for already-matched
+/// titles: sequential (one at a time, low priority), cancellable via
+/// `cancel`, stops after 3 consecutive failures (offline). Titles whose
+/// thumb is already cached are skipped without network. Returns filled.
+pub async fn backfill_backdrop_thumbs(
+    db: &Arc<Mutex<Connection>>,
+    http: &reqwest::Client,
+    images: &ImageCache,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<usize> {
+    use std::sync::atomic::Ordering;
+    let paths: Vec<String> = {
+        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT backdrop_path FROM titles \
+             WHERE backdrop_path LIKE 'backdrops/%' ORDER BY backdrop_path",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut v = Vec::new();
+        for r in rows {
+            v.push(r?);
+        }
+        v
+    };
+    let mut filled = 0usize;
+    let mut failures = 0usize;
+    for rel in paths {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let file = rel.trim_start_matches("backdrops/");
+        if images.has_cached(&format!("backdrops_sm/{file}")) {
+            continue;
+        }
+        match images
+            .ensure(http, "backdrops_sm", &format!("/{file}"))
+            .await
+        {
+            Ok(Some(_)) => {
+                filled += 1;
+                failures = 0;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                eprintln!("mmovie: backdrop thumb failed ({rel}): {e}");
+                failures += 1;
+                if failures >= 3 {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(filled)
+}
+
 /// Apply a user-chosen TMDB match ("Fix match" dialog).
 pub async fn apply_manual_match(
     db: &Arc<Mutex<Connection>>,
@@ -739,7 +806,7 @@ pub async fn apply_manual_match(
     if kind == "series" {
         let d = tmdb.tv_details(tmdb_id).await?;
         let (poster, _) = fetch_image(images, tmdb, "posters", &d.poster_path).await;
-        let (backdrop, _) = fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
+        let (backdrop, _) = fetch_backdrop(images, tmdb, &d.backdrop_path).await;
         let (cast, _) = cast_json_with_photos(images, tmdb, &d.credits.cast).await;
         let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
         let fields = MatchFields::from_tv(&d, poster, backdrop, cast, ambient);
@@ -751,7 +818,7 @@ pub async fn apply_manual_match(
     } else {
         let d = tmdb.movie_details(tmdb_id).await?;
         let (poster, _) = fetch_image(images, tmdb, "posters", &d.poster_path).await;
-        let (backdrop, _) = fetch_image(images, tmdb, "backdrops", &d.backdrop_path).await;
+        let (backdrop, _) = fetch_backdrop(images, tmdb, &d.backdrop_path).await;
         let (cast, _) = cast_json_with_photos(images, tmdb, &d.credits.cast).await;
         let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
         let fields = MatchFields::from_movie(&d, poster, backdrop, cast, ambient);
@@ -1109,5 +1176,46 @@ mod tests {
         assert_eq!(year_of(&Some("2021-03-25".into())), Some(2021));
         assert_eq!(year_of(&None), None);
         assert_eq!(year_of(&Some("".into())), None);
+    }
+    #[tokio::test]
+    async fn backfill_thumbs_skips_cached_and_honours_cancel() {
+        let dir = tempfile::tempdir().unwrap();
+        let sm = dir.path().join("backdrops_sm");
+        std::fs::create_dir_all(&sm).unwrap();
+        std::fs::write(sm.join("a.jpg"), b"x").unwrap(); // already cached
+        let db = Arc::new(Mutex::new(open_in_memory().unwrap()));
+        {
+            let conn = db.lock().unwrap();
+            for (t, bd) in [("A", "backdrops/a.jpg"), ("B", "backdrops/b.jpg")] {
+                conn.execute(
+                    "INSERT INTO titles (kind, title, backdrop_path) VALUES ('movie', ?1, ?2)",
+                    params![t, bd],
+                )
+                .unwrap();
+            }
+        }
+        let images = ImageCache::new(dir.path().to_path_buf());
+        let http = crate::tmdb::http_client(None).unwrap();
+        // Cancelled up front: B is never fetched, no network touched.
+        let cancel = std::sync::atomic::AtomicBool::new(true);
+        assert_eq!(
+            backfill_backdrop_thumbs(&db, &http, &images, &cancel)
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(!sm.join("b.jpg").exists());
+        // Only the cached one present: skipped, still no network.
+        db.lock()
+            .unwrap()
+            .execute("DELETE FROM titles WHERE title='B'", [])
+            .unwrap();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        assert_eq!(
+            backfill_backdrop_thumbs(&db, &http, &images, &cancel)
+                .await
+                .unwrap(),
+            0
+        );
     }
 }

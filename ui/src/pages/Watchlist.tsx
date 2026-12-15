@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent } from "react";
+import AmbientLayer from "../components/AmbientLayer";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ImportedEntry } from "../api";
@@ -73,7 +74,7 @@ export default function Watchlist() {
       .catch((e) => toast.error(String(e)));
 
   return (
-    <div className="ambient-cool min-h-full pb-6 pt-4">
+    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="relative pb-6 pt-4">
       <div className="mb-4 flex items-baseline justify-between px-4">
         <h1 className="page-title">Watchlist</h1>
         <Link to="/collections" className="text-sm text-accent">Collections</Link>
@@ -128,6 +129,7 @@ export default function Watchlist() {
           </div>
         </section>
       )}
+    </div>
     </div>
   );
 }
