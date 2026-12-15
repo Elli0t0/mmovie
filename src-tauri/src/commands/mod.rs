@@ -124,6 +124,11 @@ pub fn list_watch_log(state: State<'_, AppState>) -> Result<Vec<queries::WatchLo
 }
 
 #[tauri::command]
+pub fn recap_stats(state: State<'_, AppState>) -> Result<queries::RecapStats, String> {
+    queries::recap_stats(&state.lock_db()).map_err(err)
+}
+
+#[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Result<HashMap<String, String>, String> {
     let conn = state.lock_db();
     let mut stmt = conn

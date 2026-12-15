@@ -38,7 +38,10 @@ export default function Diary() {
   }
   return (
     <div className="ambient-cool min-h-full pb-6 pt-4">
-      <h1 className="page-title mb-4 px-4">Diary</h1>
+      <div className="mb-4 flex items-baseline justify-between px-4">
+        <h1 className="page-title">Diary</h1>
+        <Link to="/recap" className="text-sm text-accent">Recap</Link>
+      </div>
       {!isLoading && data.length === 0 && (
         <p className="mt-16 text-center text-sm text-muted">Nothing watched yet — mark something watched and it lands here.</p>
       )}
