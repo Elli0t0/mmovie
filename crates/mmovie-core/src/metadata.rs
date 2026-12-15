@@ -121,6 +121,17 @@ pub struct MatchFields {
     pub franchise_id: Option<i64>,
     pub franchise_name: Option<String>,
     pub ambient_rgb: Option<String>,
+    /// IMDb id, or Some("") when TMDB has none (tried sentinel).
+    pub imdb_id: Option<String>,
+}
+
+/// Normalise a TMDB IMDb id: valid "tt…" kept, anything else becomes
+/// the '' sentinel so repair does not re-ask TMDB forever.
+fn clean_imdb(id: &Option<String>) -> Option<String> {
+    Some(match id {
+        Some(v) if v.starts_with("tt") && v.len() > 2 => v.clone(),
+        _ => String::new(),
+    })
 }
 
 impl MatchFields {
@@ -148,6 +159,7 @@ impl MatchFields {
             franchise_id: d.belongs_to_collection.as_ref().map(|c| c.id),
             franchise_name: d.belongs_to_collection.as_ref().map(|c| c.name.clone()),
             ambient_rgb,
+            imdb_id: clean_imdb(&d.imdb_id),
         }
     }
     fn from_tv(
@@ -174,6 +186,7 @@ impl MatchFields {
             franchise_id: None,
             franchise_name: None,
             ambient_rgb,
+            imdb_id: clean_imdb(&d.external_ids.as_ref().and_then(|e| e.imdb_id.clone())),
         }
     }
 }
@@ -261,7 +274,12 @@ fn save_match(
          tmdb_rating = ?10, poster_path = COALESCE(?11, poster_path), \
          backdrop_path = COALESCE(?12, backdrop_path), match_status = ?13, \
          release_date = COALESCE(?14, release_date), franchise_id = ?15, \
-         franchise_name = ?16, ambient_rgb = COALESCE(?17, ambient_rgb) WHERE id = ?18",
+         franchise_name = ?16, ambient_rgb = COALESCE(?17, ambient_rgb), \
+         imdb_rating = CASE WHEN ?18 IS NOT NULL AND ?18 <> '' AND ?18 IS NOT imdb_id \
+                            THEN NULL ELSE imdb_rating END, \
+         imdb_id = CASE WHEN ?18 IS NOT NULL AND ?18 <> '' THEN ?18 \
+                        WHEN imdb_id IS NULL THEN ?18 ELSE imdb_id END \
+         WHERE id = ?19",
         params![
             f.tmdb_id,
             f.title,
@@ -280,6 +298,7 @@ fn save_match(
             f.franchise_id,
             f.franchise_name,
             f.ambient_rgb,
+            f.imdb_id,
             target
         ],
     )?;
@@ -493,7 +512,7 @@ fn repair_candidates(conn: &Connection, limit: i64) -> Result<Vec<RepairCandidat
     let mut stmt = conn.prepare(
         "SELECT id, kind, tmdb_id FROM titles \
          WHERE match_status IN ('matched', 'manual') AND tmdb_id IS NOT NULL \
-           AND (poster_path IS NULL OR ambient_rgb IS NULL \
+           AND (poster_path IS NULL OR ambient_rgb IS NULL OR imdb_id IS NULL \
                 OR (cast_json LIKE '%\"profile_path\":\"/%' \
                     AND cast_json NOT LIKE '%\"profile\":\"cast/%')) \
          ORDER BY id LIMIT ?1",
@@ -512,50 +531,134 @@ fn repair_candidates(conn: &Connection, limit: i64) -> Result<Vec<RepairCandidat
     Ok(out)
 }
 
-/// Re-try poster/backdrop/cast-photo downloads for matched titles
-/// missing a poster or local cast photos. Caps at 50 per run.
+/// Local ambient backfill for ALL titles with a cached poster but no
+/// color: pure file decode, no network, no cap. Cheap enough to run
+/// on app start and in every enrich spawn. Returns titles filled.
+/// Titles that stay colorless are logged with the reason (poster file
+/// missing from cache vs JPEG decode failure) instead of silently
+/// being skipped — that silence is why some titles had no color.
+pub fn backfill_ambient_local(db: &Arc<Mutex<Connection>>, images: &ImageCache) -> Result<usize> {
+    let rows: Vec<(i64, String, String)> = {
+        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = conn.prepare(
+            "SELECT id, title, poster_path FROM titles \
+             WHERE poster_path IS NOT NULL AND ambient_rgb IS NULL ORDER BY id",
+        )?;
+        let mapped = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let mut v = Vec::new();
+        for r in mapped {
+            v.push(r?);
+        }
+        v
+    };
+    let mut filled = 0usize;
+    for (id, title, poster) in rows {
+        match images.ambient_for(&poster) {
+            Some(color) => {
+                let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                conn.execute(
+                    "UPDATE titles SET ambient_rgb = ?1 WHERE id = ?2",
+                    params![color, id],
+                )?;
+                filled += 1;
+            }
+            None => {
+                let path = images.dir().join(&poster);
+                let reason = if path.exists() {
+                    "poster JPEG decode failed"
+                } else {
+                    "poster file missing from cache"
+                };
+                eprintln!("mmovie: no ambient color for '{title}' ({poster}): {reason}");
+            }
+        }
+    }
+    Ok(filled)
+}
+
+/// Titles with an IMDb id but no cached rating yet (network cap).
+fn imdb_candidates(conn: &Connection, limit: i64) -> Result<Vec<(i64, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, imdb_id FROM titles \
+         WHERE imdb_id LIKE 'tt%' AND imdb_rating IS NULL ORDER BY id LIMIT ?1",
+    )?;
+    let rows = stmt.query_map([limit], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+/// Fetch IMDb ratings from OMDb for titles that have an IMDb id but
+/// no cached rating. Cap 50 network calls per run (free key is
+/// 1,000/day); each rating is stored once and never re-fetched.
+/// OMDb "N/A" is stored as 0.0 (tried sentinel, UI shows only > 0).
+/// Stops after 3 consecutive failures (bad key / offline).
+pub async fn backfill_imdb(
+    db: &Arc<Mutex<Connection>>,
+    omdb_key: &str,
+    proxy: Option<&str>,
+) -> Result<usize> {
+    let candidates = {
+        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+        imdb_candidates(&conn, 50)?
+    };
+    if candidates.is_empty() {
+        return Ok(0);
+    }
+    let omdb = crate::omdb::Omdb::new(omdb_key, proxy)?;
+    let mut filled = 0usize;
+    let mut failures = 0usize;
+    for (id, imdb_id) in candidates {
+        match omdb.imdb_rating(&imdb_id).await {
+            Ok(rating) => {
+                failures = 0;
+                let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                conn.execute(
+                    "UPDATE titles SET imdb_rating = ?1 WHERE id = ?2",
+                    params![rating.unwrap_or(0.0), id],
+                )?;
+                if rating.is_some() {
+                    filled += 1;
+                }
+            }
+            Err(e) => {
+                eprintln!("mmovie: OMDb rating failed for {imdb_id}: {e}");
+                failures += 1;
+                if failures >= 3 {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(filled)
+}
+
+/// Re-try poster/backdrop/cast-photo downloads and IMDb-id lookup for
+/// matched titles missing any of them. Network part caps at 50 per
+/// run; the local ambient backfill above it is uncapped.
 /// `matched` counts titles repaired.
 pub async fn repair_missing_posters(
     db: &Arc<Mutex<Connection>>,
     tmdb: &Tmdb,
     images: &ImageCache,
 ) -> Result<EnrichSummary> {
-    // Local backfill first: titles with a cached poster but no ambient
-    // color need no network. Cap 50/run like the rest of repair.
-    {
-        let rows: Vec<(i64, String)> = {
-            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
-            let mut stmt = conn.prepare(
-                "SELECT id, poster_path FROM titles \
-                 WHERE poster_path IS NOT NULL AND ambient_rgb IS NULL \
-                 ORDER BY id LIMIT 50",
-            )?;
-            let mapped = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            let mut v = Vec::new();
-            for r in mapped {
-                v.push(r?);
-            }
-            v
-        };
-        for (id, poster) in rows {
-            if let Some(color) = images.ambient_for(&poster) {
-                let conn = db.lock().unwrap_or_else(|e| e.into_inner());
-                conn.execute(
-                    "UPDATE titles SET ambient_rgb = ?1 WHERE id = ?2",
-                    params![color, id],
-                )?;
-            }
-        }
-    }
+    backfill_ambient_local(db, images)?;
     let candidates = {
         let conn = db.lock().unwrap_or_else(|e| e.into_inner());
         repair_candidates(&conn, 50)?
     };
     let mut summary = EnrichSummary::default();
     for c in candidates {
-        let (poster_path, backdrop_path, cast) = if c.kind == "series" {
+        let (poster_path, backdrop_path, cast, imdb_id) = if c.kind == "series" {
             match tmdb.tv_details(c.tmdb_id).await {
-                Ok(d) => (d.poster_path, d.backdrop_path, d.credits.cast),
+                Ok(d) => (
+                    d.poster_path,
+                    d.backdrop_path,
+                    d.credits.cast,
+                    clean_imdb(&d.external_ids.as_ref().and_then(|e| e.imdb_id.clone())),
+                ),
                 Err(e) => {
                     eprintln!("mmovie: repair tv details failed ({}): {e}", c.id);
                     summary.failed += 1;
@@ -564,7 +667,12 @@ pub async fn repair_missing_posters(
             }
         } else {
             match tmdb.movie_details(c.tmdb_id).await {
-                Ok(d) => (d.poster_path, d.backdrop_path, d.credits.cast),
+                Ok(d) => (
+                    d.poster_path,
+                    d.backdrop_path,
+                    d.credits.cast,
+                    clean_imdb(&d.imdb_id),
+                ),
                 Err(e) => {
                     eprintln!("mmovie: repair movie details failed ({}): {e}", c.id);
                     summary.failed += 1;
@@ -578,17 +686,35 @@ pub async fn repair_missing_posters(
         summary.images_failed += pf as usize + bf as usize + cf;
         let has_cast_photo = cast.contains("\"profile\":\"cast/");
         let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
-        if poster.is_some() || backdrop.is_some() || has_cast_photo {
-            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
-            conn.execute(
-                "UPDATE titles SET poster_path = COALESCE(?1, poster_path), \
-                 backdrop_path = COALESCE(?2, backdrop_path), cast_json = ?3, \
-                 ambient_rgb = COALESCE(?4, ambient_rgb) WHERE id = ?5",
-                params![poster, backdrop, cast, ambient, c.id],
-            )?;
-            if poster.is_some() || has_cast_photo {
-                summary.matched += 1;
-            }
+        if ambient.is_none() && poster.is_some() {
+            eprintln!(
+                "mmovie: no ambient color after repair for title {}: poster decode failed",
+                c.id
+            );
+        }
+        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+        conn.execute(
+            "UPDATE titles SET poster_path = COALESCE(?1, poster_path), \
+             backdrop_path = COALESCE(?2, backdrop_path), \
+             cast_json = CASE WHEN ?6 THEN ?3 ELSE cast_json END, \
+             ambient_rgb = COALESCE(?4, ambient_rgb), \
+             imdb_rating = CASE WHEN ?5 IS NOT NULL AND ?5 <> '' AND ?5 IS NOT imdb_id \
+                                THEN NULL ELSE imdb_rating END, \
+             imdb_id = CASE WHEN ?5 IS NOT NULL AND ?5 <> '' THEN ?5 \
+                            WHEN imdb_id IS NULL THEN ?5 ELSE imdb_id END \
+             WHERE id = ?7",
+            params![
+                poster,
+                backdrop,
+                cast,
+                ambient,
+                imdb_id,
+                has_cast_photo,
+                c.id
+            ],
+        )?;
+        if poster.is_some() || has_cast_photo {
+            summary.matched += 1;
         }
     }
     Ok(summary)
@@ -658,6 +784,7 @@ mod tests {
             franchise_id: Some(77),
             franchise_name: Some("Invincible Collection".into()),
             ambient_rgb: Some("#d21e28".into()),
+            imdb_id: Some("tt1234567".into()),
         }
     }
 
@@ -784,8 +911,8 @@ mod tests {
             .unwrap();
         }
         conn.execute(
-            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb) \
-             VALUES ('movie', 'HasPoster', 999, 'matched', 'posters/a.jpg', '#112233')",
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, imdb_id) \
+             VALUES ('movie', 'HasPoster', 999, 'matched', 'posters/a.jpg', '#112233', 'tt0000999')",
             [],
         )
         .unwrap();
@@ -797,17 +924,17 @@ mod tests {
         assert_eq!(repair_candidates(&conn, 50).unwrap().len(), 50);
         // Poster present but cast photos not downloaded yet -> candidate.
         conn.execute(
-            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, cast_json) \
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, cast_json, imdb_id) \
              VALUES ('movie', 'CastMissing', 1000, 'matched', 'posters/b.jpg', '#112233', \
-                     '[{\"name\":\"A\",\"profile_path\":\"/a.jpg\",\"profile\":null}]')",
+                     '[{\"name\":\"A\",\"profile_path\":\"/a.jpg\",\"profile\":null}]', 'tt0001000')",
             [],
         )
         .unwrap();
         // Poster + local cast photo -> not a candidate.
         conn.execute(
-            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, cast_json) \
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, cast_json, imdb_id) \
              VALUES ('movie', 'CastDone', 1001, 'matched', 'posters/c.jpg', '#112233', \
-                     '[{\"name\":\"A\",\"profile_path\":\"/a.jpg\",\"profile\":\"cast/a.jpg\"}]')",
+                     '[{\"name\":\"A\",\"profile_path\":\"/a.jpg\",\"profile\":\"cast/a.jpg\"}]', 'tt0001001')",
             [],
         )
         .unwrap();
@@ -832,6 +959,127 @@ mod tests {
             .map(|c| c.tmdb_id)
             .collect();
         assert!(ids.contains(&1002));
+        // Everything present but imdb_id never looked up -> candidate;
+        // '' sentinel (TMDB has none) -> not a candidate again.
+        conn.execute(
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb) \
+             VALUES ('movie', 'ImdbMissing', 1003, 'matched', 'posters/e.jpg', '#112233')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, imdb_id) \
+             VALUES ('movie', 'ImdbNone', 1004, 'matched', 'posters/f.jpg', '#112233', '')",
+            [],
+        )
+        .unwrap();
+        let ids: Vec<i64> = repair_candidates(&conn, 100)
+            .unwrap()
+            .iter()
+            .map(|c| c.tmdb_id)
+            .collect();
+        assert!(ids.contains(&1003));
+        assert!(!ids.contains(&1004));
+    }
+
+    #[test]
+    fn save_match_stores_imdb_and_resets_rating_on_change() {
+        let conn = open_in_memory().unwrap();
+        conn.execute(
+            "INSERT INTO titles (id, kind, title, parsed_title) VALUES (1, 'movie', 'X', 'X')",
+            [],
+        )
+        .unwrap();
+        save_match(&conn, 1, "movie", &fields(10, "X"), "matched").unwrap();
+        conn.execute("UPDATE titles SET imdb_rating = 8.8 WHERE id = 1", [])
+            .unwrap();
+        // Same imdb id re-matched: cached rating kept.
+        save_match(&conn, 1, "movie", &fields(10, "X"), "matched").unwrap();
+        let (imdb, rating): (Option<String>, Option<f64>) = conn
+            .query_row(
+                "SELECT imdb_id, imdb_rating FROM titles WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(imdb.as_deref(), Some("tt1234567"));
+        assert_eq!(rating, Some(8.8));
+        // Different imdb id (wrong match fixed): stale rating cleared.
+        let mut f = fields(11, "Y");
+        f.imdb_id = Some("tt7654321".into());
+        save_match(&conn, 1, "movie", &f, "manual").unwrap();
+        let rating: Option<f64> = conn
+            .query_row("SELECT imdb_rating FROM titles WHERE id = 1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(rating, None);
+        assert_eq!(clean_imdb(&None).as_deref(), Some(""));
+        assert_eq!(clean_imdb(&Some("junk".into())).as_deref(), Some(""));
+    }
+
+    #[test]
+    fn imdb_candidates_only_unrated_with_id() {
+        let conn = open_in_memory().unwrap();
+        for (title, imdb, rating) in [
+            ("A", Some("tt0000001"), None),
+            ("B", Some("tt0000002"), Some(8.0)),
+            ("C", Some(""), None),
+            ("D", None, None),
+            ("E", Some("tt0000005"), Some(0.0)),
+        ] {
+            conn.execute(
+                "INSERT INTO titles (kind, title, imdb_id, imdb_rating) VALUES ('movie', ?1, ?2, ?3)",
+                params![title, imdb, rating],
+            )
+            .unwrap();
+        }
+        let c = imdb_candidates(&conn, 50).unwrap();
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].1, "tt0000001");
+    }
+
+    #[test]
+    fn backfill_ambient_local_uncapped() {
+        let dir = tempfile::tempdir().unwrap();
+        let posters = dir.path().join("posters");
+        std::fs::create_dir_all(&posters).unwrap();
+        const JPEG: &[u8] = include!("test_poster_jpeg.inc");
+        std::fs::write(posters.join("x.jpg"), JPEG).unwrap();
+        let db = Arc::new(Mutex::new(open_in_memory().unwrap()));
+        {
+            let conn = db.lock().unwrap();
+            for i in 0..60 {
+                conn.execute(
+                    "INSERT INTO titles (kind, title, poster_path) VALUES ('movie', ?1, 'posters/x.jpg')",
+                    params![format!("M{i}")],
+                )
+                .unwrap();
+            }
+            // Missing file + undecodable file: logged, left NULL, no error.
+            conn.execute(
+                "INSERT INTO titles (kind, title, poster_path) VALUES ('movie', 'Gone', 'posters/gone.jpg')",
+                [],
+            )
+            .unwrap();
+            std::fs::write(posters.join("bad.jpg"), b"not a jpeg").unwrap();
+            conn.execute(
+                "INSERT INTO titles (kind, title, poster_path) VALUES ('movie', 'Bad', 'posters/bad.jpg')",
+                [],
+            )
+            .unwrap();
+        }
+        let images = ImageCache::new(dir.path().to_path_buf());
+        assert_eq!(backfill_ambient_local(&db, &images).unwrap(), 60);
+        let conn = db.lock().unwrap();
+        let missing: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM titles WHERE ambient_rgb IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(missing, 2);
     }
 
     #[test]

@@ -43,6 +43,11 @@ export default function PosterCard({ title }: { title: Title }) {
             {title.title}
           </div>
         )}
+        {title.imdb_rating != null && title.imdb_rating > 0 && (
+          <span className="absolute bottom-1 left-1 rounded bg-[#f5c518] px-1.5 py-0.5 text-[10px] font-bold leading-none text-black">
+            IMDb {title.imdb_rating.toFixed(1)}
+          </span>
+        )}
         {unmatched && (
           <span className="absolute right-1 top-1 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">
             {title.match_status === "pending" ? "\u2026" : "?"}

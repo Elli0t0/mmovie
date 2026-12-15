@@ -8,6 +8,29 @@ use std::time::Duration;
 
 const API: &str = "https://api.themoviedb.org/3";
 
+/// Shared HTTP client (bundled Mozilla roots: reqwest 0.13's default
+/// platform verifier panics on Android unless JNI-initialised).
+#[allow(deprecated)]
+pub fn http_client(proxy: Option<&str>) -> Result<reqwest::Client> {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|e| CoreError::Other(e.to_string()))?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    let mut b = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent("mmovie/0.1")
+        .use_preconfigured_tls(tls);
+    if let Some(p) = proxy.filter(|p| !p.is_empty()) {
+        b = b.proxy(reqwest::Proxy::all(p)?);
+    }
+    Ok(b.build()?)
+}
+
 pub struct Tmdb {
     http: reqwest::Client,
     token: String,
@@ -17,29 +40,10 @@ pub struct Tmdb {
 impl Tmdb {
     /// `proxy` accepts http://host:port or socks5h://host:port.
     /// `token` is the TMDB v4 API Read Access Token (Bearer).
-    #[allow(deprecated)]
     pub fn new(token: &str, lang: &str, proxy: Option<&str>) -> Result<Self> {
-        // Bundled Mozilla roots: reqwest 0.13's default platform verifier
-        // panics on Android unless JNI-initialised.
-        let mut roots = rustls::RootCertStore::empty();
-        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .map_err(|e| CoreError::Other(e.to_string()))?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-        let mut b = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .user_agent("mmovie/0.1")
-            .use_preconfigured_tls(tls);
-        if let Some(p) = proxy.filter(|p| !p.is_empty()) {
-            b = b.proxy(reqwest::Proxy::all(p)?);
-        }
         Ok(Self {
-            http: b.build()?,
-            token: token.into(),
+            http: http_client(proxy)?,
+            token: token.to_string(),
             lang: lang.into(),
         })
     }
@@ -114,7 +118,7 @@ impl Tmdb {
         self.get(
             &format!("/tv/{id}"),
             &[
-                ("append_to_response", "credits".into()),
+                ("append_to_response", "credits,external_ids".into()),
                 ("language", self.lang.clone()),
             ],
         )

@@ -26,10 +26,25 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             let conn = mmovie_core::db::open(&data_dir.join("mmovie.db"))
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
-            app.manage(AppState {
+            let state = AppState {
                 db: Arc::new(Mutex::new(conn)),
                 images_dir: data_dir.join("images"),
-            });
+            };
+            // Fill poster colors for existing titles right away: local
+            // JPEG decode only, no network, off the UI thread.
+            {
+                let db = state.db.clone();
+                let images_dir = state.images_dir.clone();
+                std::thread::spawn(move || {
+                    let images = mmovie_core::images::ImageCache::new(images_dir);
+                    match mmovie_core::metadata::backfill_ambient_local(&db, &images) {
+                        Ok(n) if n > 0 => eprintln!("mmovie: ambient colors filled for {n} titles"),
+                        Ok(_) => {}
+                        Err(e) => eprintln!("mmovie: ambient backfill failed: {e}"),
+                    }
+                });
+            }
+            app.manage(state);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
