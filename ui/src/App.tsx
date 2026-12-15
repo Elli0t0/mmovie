@@ -12,6 +12,7 @@ const Settings = lazy(() => import("./pages/Settings"));
 const Details = lazy(() => import("./pages/Details"));
 const Collections = lazy(() => import("./pages/Collections"));
 const Diary = lazy(() => import("./pages/Diary"));
+const Recap = lazy(() => import("./pages/Recap"));
 
 const tabs = [
   { to: "/", label: "Home", Icon: HomeIcon },
@@ -104,6 +105,7 @@ export default function App() {
             <Route path="/settings" element={<Settings />} />
             <Route path="/collections" element={<Collections />} />
             <Route path="/diary" element={<Diary />} />
+            <Route path="/recap" element={<Recap />} />
             <Route path="/title/:id" element={<Details />} />
           </Routes>
           </Suspense>

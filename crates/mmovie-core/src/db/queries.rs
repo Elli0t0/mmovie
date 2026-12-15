@@ -301,6 +301,92 @@ pub fn list_watch_log(conn: &Connection, limit: i64) -> Result<Vec<WatchLogEntry
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct GenreCount {
+    pub genre: String,
+    pub count: i64,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct DayCount {
+    pub day: String,
+    pub count: i64,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct RecapStats {
+    pub total: i64,
+    pub movies: i64,
+    pub episodes: i64,
+    pub minutes: i64,
+    pub distinct_titles: i64,
+    pub avg_rating: Option<f64>,
+    pub rated: i64,
+    pub favorites: i64,
+    pub genres: Vec<GenreCount>,
+    pub histogram: Vec<i64>,
+    pub days: Vec<DayCount>,
+}
+
+pub fn recap_stats(conn: &Connection) -> Result<RecapStats> {
+    let (total, movies, episodes, minutes, distinct_titles): (i64,i64,i64,i64,i64) = conn.query_row(
+        "SELECT count(*),          COALESCE(sum(t.kind='movie'),0), COALESCE(sum(t.kind='series'),0),          COALESCE(sum(COALESCE(e.runtime_min, t.runtime_min, 0)),0),          count(DISTINCT w.title_id)          FROM watch_log w JOIN titles t ON t.id=w.title_id          LEFT JOIN files f ON f.id=w.file_id          LEFT JOIN episodes e ON e.id=f.episode_id", [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
+    let (avg_rating, rated, favorites): (Option<f64>, i64, i64) = conn.query_row(
+        "SELECT avg(ud.rating), count(ud.rating), COALESCE(sum(ud.favorite),0)          FROM user_data ud WHERE ud.title_id IN (SELECT DISTINCT title_id FROM watch_log)",
+        [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    let mut genres = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT j.value, count(*) c FROM watch_log w JOIN titles t ON t.id=w.title_id,              json_each(t.genres) j WHERE t.genres IS NOT NULL              GROUP BY j.value ORDER BY c DESC, j.value LIMIT 8")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(GenreCount {
+                genre: r.get(0)?,
+                count: r.get(1)?,
+            })
+        })?;
+        for row in rows {
+            genres.push(row?);
+        }
+    }
+    let mut histogram = vec![0i64; 5];
+    {
+        let mut stmt = conn.prepare(
+            "SELECT CAST(round(ud.rating/2.0) AS INTEGER) stars, count(*)              FROM user_data ud WHERE ud.rating IS NOT NULL              AND ud.title_id IN (SELECT DISTINCT title_id FROM watch_log) GROUP BY stars")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
+        for row in rows {
+            let (stars, c) = row?;
+            if (1..=5).contains(&stars) {
+                histogram[(stars - 1) as usize] = c;
+            }
+        }
+    }
+    let mut days = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT date(watched_at,'unixepoch','localtime') d, count(*) FROM watch_log              WHERE watched_at >= unixepoch('now','-182 days') GROUP BY d ORDER BY d")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(DayCount {
+                day: r.get(0)?,
+                count: r.get(1)?,
+            })
+        })?;
+        for row in rows {
+            days.push(row?);
+        }
+    }
+    Ok(RecapStats {
+        total,
+        movies,
+        episodes,
+        minutes,
+        distinct_titles,
+        avg_rating,
+        rated,
+        favorites,
+        genres,
+        histogram,
+        days,
+    })
+}
+
 pub fn set_files_watched(conn: &mut Connection, file_ids: &[i64], watched: bool) -> Result<()> {
     let tx = conn.transaction()?;
     for id in file_ids {
@@ -1134,6 +1220,42 @@ mod continue_tests {
         )
         .unwrap();
         assert_eq!(names(&over), vec!["Long"]);
+    }
+
+    #[test]
+    fn recap_stats_aggregates() {
+        let (conn, lib) = list_setup();
+        let a = add_movie(&conn, lib, "Alpha", "matched");
+        let b = add_movie(&conn, lib, "Beta", "matched");
+        conn.execute(
+            "UPDATE titles SET runtime_min=120, genres='[\"Drama\",\"Crime\"]' WHERE id=?1",
+            [a],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE titles SET runtime_min=60, genres='[\"Drama\"]' WHERE id=?1",
+            [b],
+        )
+        .unwrap();
+        set_user_data(&conn, a, Some(10.0), None, true).unwrap();
+        set_user_data(&conn, b, Some(6.0), None, false).unwrap();
+        for id in [a, b] {
+            let fid: i64 = conn
+                .query_row("SELECT id FROM files WHERE title_id=?1", [id], |r| r.get(0))
+                .unwrap();
+            set_file_watched(&conn, fid, true).unwrap();
+        }
+        let s = recap_stats(&conn).unwrap();
+        assert_eq!(
+            (s.total, s.movies, s.minutes, s.distinct_titles),
+            (2, 2, 180, 2)
+        );
+        assert_eq!(s.avg_rating, Some(8.0));
+        assert_eq!(s.favorites, 1);
+        assert_eq!(s.genres[0].genre, "Drama");
+        assert_eq!(s.genres[0].count, 2);
+        assert_eq!(s.histogram, vec![0, 0, 1, 0, 1]);
+        assert_eq!(s.days.iter().map(|d| d.count).sum::<i64>(), 2);
     }
     #[test]
     fn watch_log_inserted_once_on_mark() {

@@ -43,6 +43,13 @@ export interface WatchLogEntry {
   season: number | null; episode: number | null; watched_at: number;
 }
 
+export interface RecapStats {
+  total: number; movies: number; episodes: number; minutes: number;
+  distinct_titles: number; avg_rating: number | null; rated: number;
+  favorites: number; genres: { genre: string; count: number }[];
+  histogram: number[]; days: { day: string; count: number }[];
+}
+
 export interface IndexStats {
   added: number;
   updated: number;
@@ -91,6 +98,7 @@ const apiBase = {
   listGenres: () => invoke<string[]>("list_genres"),
   listFranchises: () => invoke<Franchise[]>("list_franchises"),
   listWatchLog: () => invoke<WatchLogEntry[]>("list_watch_log"),
+  recapStats: () => invoke<RecapStats>("recap_stats"),
   getSettings: () => invoke<Record<string, string>>("get_settings"),
   setSettings: (values: Record<string, string>) =>
     invoke<void>("set_settings", { values }),
