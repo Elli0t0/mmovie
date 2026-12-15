@@ -34,3 +34,13 @@ Run `scripts/perf-matrix.sh`, scroll Library 10 s per mode, record:
 Do not change the `MMOVIE_GPU` default until these numbers exist.
 Seed a big library for scroll tests with `scripts/seed-fake-library.sh`
 (back up the DB first).
+
+## Step 6 owner acceptance (Arch + phone)
+- [ ] Arch: Library scroll with `?perf=1`: fps / worst-frame numbers for `nodmabuf`, `default`, `x11` (table above).
+- [ ] Posters never blank-then-pop while scrolling; images appear with the card.
+- [ ] Details on 1920px uses the full width (two columns); back button does not touch the sidebar.
+- [ ] Home hero: Play button is normal-sized on desktop; mosaic has no empty tiles.
+- [ ] Android: action row fits at 360–412px; Diary empty text has margins; nav labels aligned.
+- [ ] "Clarksons Farm" matches after upgrade (one-shot rematch on first enrich with token); junk/personal items can be hidden (Details / Library unmatched ⋯) and restored (Settings → Data).
+- [ ] Series show their year (Alien: Earth, Shrinking, Bodies, Daredevil) after Fetch posters.
+- [ ] APK size reported in `docs/SIZE.md` (font + thumbs impact).

@@ -1,4 +1,4 @@
-# Status checklist (Step 5, 2026-12-13, v0.2.6 + Phase F (unreleased))
+# Status checklist (Step 6, 2026-12-16, v0.4.0 + Phase 3 unreleased)
 
 Honest state per milestone. "Done" = implemented and, where a device
 is involved, accepted on the user's phone. CI green alone is not done.
@@ -27,4 +27,13 @@ is involved, accepted on the user's phone. CI green alone is not done.
 - `src-tauri/gen/android` generated in CI, not committed.
 - Keystore artifact from generating run: delete (auto-expires).
 
-Phases A–E implemented, awaiting phone acceptance (see QA.md).
+Phases A–F and G1–G8 implemented, awaiting phone acceptance (see QA.md).
+
+## Step 6 (UI rebuild + Arch scroll lag + data fixes)
+| Phase | State | Notes |
+|---|---|---|
+| 0 Measure | Implemented-awaiting-device | PerfMeter (`?perf=1`/`MMOVIE_PERF=1`), `MMOVIE_GPU` switch, perf-matrix script + QA table. No fps numbers yet — owner runs on Arch. |
+| 1 Performance P1–P7 | Implemented-awaiting-device | Sync image URLs, slim TitleCard + home_feed (list payload −87% synthetic), fixed-height virtual grid, ambient layer, w780 backdrop thumbs, throttled progress invalidation. Scroll smoothness NOT claimed. |
+| 2 Visual redesign | Implemented-awaiting-device | Inter latin bundled (~48 KB), gold accent, poster-first cards, desktop two-column Details. No screenshots verified here. |
+| 3 Data/matching | Implemented-awaiting-device | Apostrophe normalize + one-shot rematch, hidden titles (migration 0010) + hide/restore UI, junk-name detector, no-year obscure-old rejection, missing-year repair, IMDb reset tests, cache invalidation. 95 core tests. |
+| 4 Verification | Partial | Gates run in CI/local; owner acceptance checklist in QA.md open. |

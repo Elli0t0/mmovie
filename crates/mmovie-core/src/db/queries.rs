@@ -635,6 +635,7 @@ pub struct ListTitlesParams {
     pub favorite: Option<bool>,
     pub runtime_min: Option<i64>,
     pub runtime_max: Option<i64>,
+    pub include_hidden: bool,
 }
 
 /// Columns for `TitleCard`, in mapper order. Prefix `t.` assumed.
@@ -701,6 +702,7 @@ pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<TitleC
          AND (?11 IS NULL OR COALESCE(ud.favorite, 0) = ?11) \
          AND (?12 IS NULL OR t.runtime_min >= ?12) \
          AND (?13 IS NULL OR t.runtime_min <= ?13) \
+         AND (?14 = 1 OR t.hidden = 0) \
          ORDER BY {order} LIMIT ?3 OFFSET ?4"
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -725,6 +727,7 @@ pub fn list_titles(conn: &Connection, p: &ListTitlesParams) -> Result<Vec<TitleC
             p.favorite.map(|f| f as i64),
             p.runtime_min,
             p.runtime_max,
+            p.include_hidden as i64,
         ],
         card_from_row,
     )?;
@@ -768,7 +771,7 @@ fn home_feed_on(conn: &Connection, today: &str) -> Result<HomeFeed> {
     let mosaic = query_cards(
         conn,
         &format!(
-            "SELECT {CARD_COLS} FROM titles t WHERE {available} \
+            "SELECT {CARD_COLS} FROM titles t WHERE {available} AND t.hidden = 0 \
              ORDER BY t.backdrop_path IS NULL, t.added_at DESC, t.id DESC LIMIT 12"
         ),
         &[],
@@ -776,7 +779,7 @@ fn home_feed_on(conn: &Connection, today: &str) -> Result<HomeFeed> {
     let hero = query_cards(
         conn,
         &format!(
-            "SELECT {CARD_COLS} FROM titles t WHERE {available} \
+            "SELECT {CARD_COLS} FROM titles t WHERE {available} AND t.hidden = 0 \
              AND t.backdrop_path IS NOT NULL \
              AND t.match_status IN ('matched', 'manual') \
              ORDER BY t.added_at DESC, t.id DESC LIMIT 5"
@@ -786,7 +789,7 @@ fn home_feed_on(conn: &Connection, today: &str) -> Result<HomeFeed> {
     let pool = query_cards(
         conn,
         &format!(
-            "SELECT {CARD_COLS} FROM titles t WHERE {available} \
+            "SELECT {CARD_COLS} FROM titles t WHERE {available} AND t.hidden = 0 \
              AND t.poster_path IS NOT NULL \
              AND t.match_status IN ('matched', 'manual') ORDER BY t.id"
         ),
@@ -806,7 +809,7 @@ fn home_feed_on(conn: &Connection, today: &str) -> Result<HomeFeed> {
     let on_this_day = query_cards(
         conn,
         &format!(
-            "SELECT {CARD_COLS} FROM titles t WHERE {available} \
+            "SELECT {CARD_COLS} FROM titles t WHERE {available} AND t.hidden = 0 \
              AND substr(t.release_date, 6, 5) = ?1 \
              ORDER BY t.added_at DESC, t.id DESC LIMIT 20"
         ),
@@ -821,6 +824,61 @@ fn home_feed_on(conn: &Connection, today: &str) -> Result<HomeFeed> {
         film_of_day,
         on_this_day,
     })
+}
+
+pub fn set_title_hidden(conn: &Connection, title_id: i64, hidden: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE titles SET hidden = ?1 WHERE id = ?2",
+        params![hidden as i64, title_id],
+    )?;
+    Ok(())
+}
+
+/// Hidden titles for Settings restore (even without available files).
+pub fn list_hidden_titles(conn: &Connection) -> Result<Vec<TitleCard>> {
+    query_cards(
+        conn,
+        &format!(
+            "SELECT {CARD_COLS} FROM titles t WHERE t.hidden = 1 \
+             ORDER BY t.title COLLATE NOCASE, t.id"
+        ),
+        &[],
+    )
+}
+
+/// Fill `year` from `release_date` for matched rows missing it.
+/// Returns (filled, still_missing_both) — the latter need a network
+/// metadata refresh (repair pass picks them up via `year IS NULL`).
+pub fn repair_missing_years(conn: &Connection) -> Result<(usize, usize)> {
+    let filled = conn.execute(
+        "UPDATE titles SET year = CAST(substr(release_date, 1, 4) AS INTEGER) \
+         WHERE match_status IN ('matched', 'manual') AND year IS NULL \
+           AND release_date IS NOT NULL AND length(release_date) >= 4",
+        [],
+    )?;
+    let missing: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM titles WHERE match_status IN ('matched', 'manual') \
+           AND year IS NULL AND release_date IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok((filled, missing as usize))
+}
+
+/// One-shot after the apostrophe fix: reset `not_found` to `pending`
+/// exactly once (flag in settings), so enrich retries them. Returns
+/// rows reset (0 on later runs).
+pub fn rematch_v2_once(conn: &Connection) -> Result<usize> {
+    if crate::settings::get(conn, "rematch_v2_done")?.is_some() {
+        return Ok(0);
+    }
+    let n = conn.execute(
+        "UPDATE titles SET match_status = 'pending' \
+         WHERE match_status = 'not_found' AND hidden = 0",
+        [],
+    )?;
+    crate::settings::set(conn, "rematch_v2_done", "1")?;
+    Ok(n)
 }
 
 /// Distinct genres across all titles (from the JSON array in `titles.genres`).
@@ -906,7 +964,7 @@ pub fn list_watchlist(conn: &Connection) -> Result<Vec<TitleCard>> {
         &format!(
             "SELECT {CARD_COLS} FROM titles t \
              JOIN user_data ud ON ud.title_id = t.id AND ud.watchlist = 1 \
-             WHERE EXISTS (SELECT 1 FROM title_files tf WHERE tf.title_id = t.id) \
+             WHERE t.hidden = 0 AND EXISTS (SELECT 1 FROM title_files tf WHERE tf.title_id = t.id) \
              ORDER BY t.title COLLATE NOCASE, t.id"
         ),
         &[],
@@ -1558,6 +1616,71 @@ mod continue_tests {
             again.film_of_day.as_ref().map(|t| t.id)
         );
         assert!(matches!(feed.film_of_day.as_ref().map(|t| t.id), Some(x) if x == a || x == b));
+    }
+
+    #[test]
+    fn hidden_titles_excluded_and_restored() {
+        let (conn, lib) = list_setup();
+        let junk = add_movie(&conn, lib, "Bro Code", "not_found");
+        add_movie(&conn, lib, "Dune", "matched");
+        set_title_hidden(&conn, junk, true).unwrap();
+        let list = list_titles(&conn, &ListTitlesParams::default()).unwrap();
+        assert_eq!(names(&list), vec!["Dune"]);
+        let feed = home_feed_on(&conn, "2026-12-15").unwrap();
+        assert_eq!(names(&feed.recent_movies), vec!["Dune"]);
+        assert!(feed.mosaic.iter().all(|t| t.id != junk));
+        let all = list_titles(
+            &conn,
+            &ListTitlesParams {
+                include_hidden: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(names(&list_hidden_titles(&conn).unwrap()), vec!["Bro Code"]);
+        set_title_hidden(&conn, junk, false).unwrap();
+        assert_eq!(
+            list_titles(&conn, &ListTitlesParams::default())
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(list_hidden_titles(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn repair_missing_years_and_rematch_once() {
+        let (conn, lib) = list_setup();
+        let a = add_movie(&conn, lib, "Alien Earth", "matched");
+        conn.execute(
+            "UPDATE titles SET release_date='2025-08-12' WHERE id=?1",
+            [a],
+        )
+        .unwrap();
+        let b = add_movie(&conn, lib, "No Dates", "matched");
+        let c = add_movie(&conn, lib, "Clarksons Farm", "not_found");
+        assert_eq!(repair_missing_years(&conn).unwrap(), (1, 1));
+        let year: Option<i64> = conn
+            .query_row("SELECT year FROM titles WHERE id=?1", [a], |r| r.get(0))
+            .unwrap();
+        assert_eq!(year, Some(2025));
+        assert_eq!(repair_missing_years(&conn).unwrap(), (0, 1));
+        let _ = b;
+        assert_eq!(rematch_v2_once(&conn).unwrap(), 1);
+        let status: String = conn
+            .query_row("SELECT match_status FROM titles WHERE id=?1", [c], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(status, "pending");
+        // Second run is a no-op even if it fails again.
+        conn.execute(
+            "UPDATE titles SET match_status='not_found' WHERE id=?1",
+            [c],
+        )
+        .unwrap();
+        assert_eq!(rematch_v2_once(&conn).unwrap(), 0);
     }
 
     #[test]

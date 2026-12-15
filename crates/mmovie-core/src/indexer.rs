@@ -12,6 +12,30 @@ pub struct IndexStats {
     pub missing: usize,
 }
 
+/// Personal/junk names (Telegram numeric files etc.): never sent to
+/// TMDB. Junk = 8+ consecutive digits, or >60% digits (a bare 4-digit
+/// year like "2012" is a real title, not junk).
+pub fn is_junk_title(title: &str) -> bool {
+    let mut run = 0usize;
+    let (mut digits, mut total) = (0usize, 0usize);
+    for c in title.chars() {
+        if c.is_whitespace() {
+            continue;
+        }
+        total += 1;
+        if c.is_ascii_digit() {
+            digits += 1;
+            run += 1;
+            if run >= 8 {
+                return true;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    total > 4 && digits * 5 > total * 3
+}
+
 fn upsert_title(conn: &Connection, kind: &str, parsed: &str, year: Option<u16>) -> Result<i64> {
     let y = year.map(|y| y as i64);
     let existing: Option<i64> = conn
@@ -31,11 +55,24 @@ fn upsert_title(conn: &Connection, kind: &str, parsed: &str, year: Option<u16>) 
              AND match_status = 'pending'",
             params![y, id],
         )?;
+        if is_junk_title(parsed) {
+            conn.execute(
+                "UPDATE titles SET match_status = 'not_found' \
+                 WHERE id = ?1 AND match_status = 'pending'",
+                params![id],
+            )?;
+        }
         return Ok(id);
     }
+    let status = if is_junk_title(parsed) {
+        "not_found"
+    } else {
+        "pending"
+    };
     conn.execute(
-        "INSERT INTO titles (kind, title, parsed_title, year) VALUES (?1, ?2, ?2, ?3)",
-        params![kind, parsed, y],
+        "INSERT INTO titles (kind, title, parsed_title, year, match_status) \
+         VALUES (?1, ?2, ?2, ?3, ?4)",
+        params![kind, parsed, y, status],
     )?;
     Ok(conn.last_insert_rowid())
 }
@@ -318,5 +355,36 @@ mod tests {
         )
         .unwrap();
         assert_eq!(title_count(&conn), 1);
+    }
+
+    #[test]
+    fn junk_title_detector() {
+        assert!(is_junk_title("4 6044265251837319885"));
+        assert!(is_junk_title("12345678"));
+        assert!(!is_junk_title("2012"));
+        assert!(!is_junk_title("Blade Runner 2049"));
+        assert!(!is_junk_title("Clarksons Farm"));
+    }
+
+    #[test]
+    fn junk_indexed_as_not_found_not_pending() {
+        let mut conn = open_in_memory().unwrap();
+        let lib = add_library(&conn, "/lib", None).unwrap();
+        index_files(
+            &mut conn,
+            lib,
+            &[raw(
+                "/lib/4 6044265251837319885.mkv",
+                "4 6044265251837319885.mkv",
+                1,
+            )],
+        )
+        .unwrap();
+        let (status, hidden): (String, i64) = conn
+            .query_row("SELECT match_status, hidden FROM titles", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((status.as_str(), hidden), ("not_found", 0));
     }
 }

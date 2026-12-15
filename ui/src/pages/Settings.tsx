@@ -31,6 +31,21 @@ export default function Settings() {
     queryKey: ["titles", "unmatched-count"],
     queryFn: () => api.listTitles({ unmatched: true, limit: 5000 }),
   });
+  const hidden = useQuery({
+    queryKey: ["hidden"],
+    queryFn: api.listHiddenTitles,
+  });
+  const restoreHidden = (id: number) =>
+    api.setTitleHidden(id, false).then(
+      () => {
+        qc.invalidateQueries({ queryKey: ["hidden"] });
+        qc.invalidateQueries({ queryKey: ["titles"] });
+        qc.invalidateQueries({ queryKey: ["home"] });
+        qc.invalidateQueries({ queryKey: ["details"] });
+        toast.success("Restored");
+      },
+      (e) => toast.error(`Restore failed: ${e}`),
+    );
   const settings = useQuery({
     queryKey: ["settings"],
     queryFn: api.getSettings,
@@ -404,6 +419,20 @@ export default function Settings() {
               Image cache {(stats.data.cache_bytes / 1048576).toFixed(1)} MB
             </p>
           </>
+        )}
+        <p className="mt-4 text-sm font-medium">
+          Hidden titles ({hidden.data?.length ?? "…"})
+        </p>
+        {hidden.data?.map((t) => (
+          <div key={t.id} className="mt-2 flex items-center justify-between gap-2 rounded-panel bg-surface px-3 py-2">
+            <span className="min-w-0 truncate text-sm">{t.title}</span>
+            <button className={btnClass} onClick={() => restoreHidden(t.id)}>
+              Restore
+            </button>
+          </div>
+        ))}
+        {hidden.data?.length === 0 && (
+          <p className="mt-1 text-sm text-muted">None hidden.</p>
         )}
         <button
           className={`${btnClass} mt-2`}

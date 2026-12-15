@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, type Collection, type TitleDetails, type TmdbHit } from "../../api";
 import { imageSrc } from "../../api/images";
 import { CheckIcon, PlayIcon } from "../../components/icons";
@@ -184,6 +186,8 @@ export function FixMatch({ data, pal, titleId, onFixed }: {
   data: TitleDetails; pal: Palette; titleId: number; onFixed: () => void;
 }) {
   const t = data.title;
+  const nav = useNavigate();
+  const qc = useQueryClient();
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<TmdbHit[]>([]);
   const [openSel, setOpenSel] = useState<boolean | null>(null);
@@ -210,6 +214,19 @@ export function FixMatch({ data, pal, titleId, onFixed }: {
               () => toast.info("Retrying auto-match…"),
               (e) => toast.error(`Retry failed: ${e}`))}>
             Retry auto-match
+          </button>
+          <button className="ml-2 mt-2 min-h-11 rounded-panel border px-4 text-sm" style={chipStyle}
+            onClick={() => api.setTitleHidden(titleId, true).then(
+              () => {
+                qc.invalidateQueries({ queryKey: ["titles"] });
+                qc.invalidateQueries({ queryKey: ["home"] });
+                qc.invalidateQueries({ queryKey: ["details"] });
+                qc.invalidateQueries({ queryKey: ["hidden"] });
+                toast.success("Hidden — restore in Settings → Data");
+                nav(-1);
+              },
+              (e) => toast.error(`Hide failed: ${e}`))}>
+            This isn&apos;t a movie/series — hide it
           </button>
           {hits.map((h) => (
             <button key={h.id} className="mt-2 block w-full rounded-panel border px-3 py-2 text-left text-sm" style={chipStyle}

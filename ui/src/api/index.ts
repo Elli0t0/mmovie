@@ -112,6 +112,7 @@ const apiBase = {
     favorite?: boolean;
     runtimeMin?: number;
     runtimeMax?: number;
+    includeHidden?: boolean;
   }) =>
     invoke<TitleCard[]>("list_titles", {
       kind: args.kind ?? null,
@@ -128,6 +129,7 @@ const apiBase = {
       favorite: args.favorite ?? null,
       runtimeMin: args.runtimeMin ?? null,
       runtimeMax: args.runtimeMax ?? null,
+      includeHidden: args.includeHidden ?? null,
     }),
   listGenres: () => invoke<string[]>("list_genres"),
   listFranchises: () => invoke<Franchise[]>("list_franchises"),
@@ -136,6 +138,9 @@ const apiBase = {
   setWatchlist: (titleId: number, on: boolean) =>
     invoke<void>("set_watchlist", { titleId, on }),
   listWatchlist: () => invoke<TitleCard[]>("list_watchlist"),
+  setTitleHidden: (titleId: number, hidden: boolean) =>
+    invoke<void>("set_title_hidden", { titleId, hidden }),
+  listHiddenTitles: () => invoke<TitleCard[]>("list_hidden_titles"),
   homeFeed: () => invoke<HomeFeed>("home_feed"),
   importLetterboxd: (csv: string) =>
     invoke<ImportSummary>("import_letterboxd", { csv }),

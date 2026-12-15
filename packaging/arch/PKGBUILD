@@ -1,6 +1,6 @@
 # Maintainer: Elli0t0
 pkgname=mmovie
-pkgver=0.4.0
+pkgver=0.4.1
 pkgrel=1
 pkgdesc="Offline-first local movie and TV library"
 arch=('x86_64')
