@@ -50,6 +50,15 @@ export default function Settings() {
     queryKey: ["settings"],
     queryFn: api.getSettings,
   });
+  const health = useQuery({
+    queryKey: ["health"],
+    queryFn: api.libraryHealth,
+  });
+  const refreshMetadata = useMutation({
+    mutationFn: api.refreshMetadata,
+    onSuccess: () => toast.info("Refreshing metadata in background…"),
+    onError: (e) => toast.error(String(e)),
+  });
   const [token, setToken] = useState<string | null>(null);
   const [proxy, setProxy] = useState<string | null>(null);
   const [language, setLanguage] = useState<string | null>(null);
@@ -127,6 +136,18 @@ export default function Settings() {
     onError: (e) => toast.error(String(e)),
   });
 
+  const dirty =
+    settings.data != null &&
+    ((token != null && token !== (settings.data.tmdb_token ?? "")) ||
+      (omdbKey != null && omdbKey !== (settings.data.omdb_api_key ?? "")) ||
+      (proxy != null && proxy !== (settings.data.proxy_url ?? "")) ||
+      (language != null && language !== (settings.data.tmdb_language ?? "en-US")) ||
+      (playerPath != null && playerPath !== (settings.data.player_linux_path ?? "")));
+  const resetForm = () => {
+    setToken(null); setOmdbKey(null); setProxy(null);
+    setLanguage(null); setPlayerPath(null);
+  };
+
   const save = useMutation({
     mutationFn: () =>
       api.setSettings({
@@ -139,6 +160,7 @@ export default function Settings() {
       }),
     onSuccess: () => {
       toast.success("Settings saved.");
+      resetForm();
       qc.invalidateQueries({ queryKey: ["settings"] });
     },
     onError: (e) => toast.error(String(e)),
@@ -341,13 +363,16 @@ export default function Settings() {
               />
             </>
           )}
-          <button
-            type="submit"
-            className={`${primaryClass} sticky bottom-4 z-10 shadow-lg`}
-            disabled={save.isPending}
-          >
-            {save.isPending ? "Saving…" : "Save"}
-          </button>
+          {dirty && (
+            <div className="sticky bottom-0 -mx-4 mt-4 flex items-center justify-end gap-2 border-t border-border bg-bg px-4 py-3">
+              <button type="button" className="btn-ghost" onClick={resetForm}>
+                Discard
+              </button>
+              <button type="submit" className="btn-primary" disabled={save.isPending}>
+                {save.isPending ? "Saving…" : "Save"}
+              </button>
+            </div>
+          )}
         </form>
         <div className="mt-3 flex flex-wrap gap-2">
           <button
@@ -441,6 +466,51 @@ export default function Settings() {
         >
           Clear image cache
         </button>
+      </section>
+
+      <section className="rounded-panel border border-border bg-surface/60 p-4">
+        <details>
+          <summary className="t-h2 cursor-pointer">Diagnostics</summary>
+          {health.data ? (
+            <>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ["Total", health.data.total],
+                    ["Matched", health.data.matched],
+                    ["Missing year", health.data.year_null],
+                    ["Missing release date", health.data.release_date_null],
+                    ["Missing poster", health.data.poster_null],
+                    ["Missing IMDb id", health.data.imdb_null],
+                    ["Hidden", health.data.hidden],
+                    ["Not found", health.data.not_found],
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label} className="rounded-panel bg-surface px-3 py-3">
+                    <p className="text-lg font-semibold">{value}</p>
+                    <p className="text-xs text-muted">{label}</p>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-3 text-sm text-muted">
+                {health.data.last_repair_at
+                  ? `Last repair: ${health.data.last_repair_repaired ?? 0} repaired, ` +
+                    `${health.data.last_repair_failed ?? 0} failed, ` +
+                    new Date(health.data.last_repair_at * 1000).toLocaleString()
+                  : "No repair run yet."}
+              </p>
+            </>
+          ) : (
+            <p className="mt-3 text-sm text-muted">Loading…</p>
+          )}
+          <button
+            className={`${btnClass} mt-3`}
+            disabled={refreshMetadata.isPending}
+            onClick={() => refreshMetadata.mutate()}
+          >
+            {refreshMetadata.isPending ? "Refreshing…" : "Refresh metadata now"}
+          </button>
+        </details>
       </section>
 
       <section className="rounded-panel border border-border bg-surface/60 p-4">

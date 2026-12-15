@@ -524,7 +524,7 @@ fn repair_candidates(conn: &Connection, limit: i64) -> Result<Vec<RepairCandidat
     let mut stmt = conn.prepare(
         "SELECT id, kind, tmdb_id FROM titles \
          WHERE match_status IN ('matched', 'manual') AND tmdb_id IS NOT NULL AND hidden = 0 \
-           AND (poster_path IS NULL OR ambient_rgb IS NULL OR imdb_id IS NULL OR year IS NULL \
+           AND (poster_path IS NULL OR ambient_rgb IS NULL OR imdb_id IS NULL \
                 OR (cast_json LIKE '%\"profile_path\":\"/%' \
                     AND cast_json NOT LIKE '%\"profile\":\"cast/%')) \
          ORDER BY id LIMIT ?1",
@@ -541,6 +541,129 @@ fn repair_candidates(conn: &Connection, limit: i64) -> Result<Vec<RepairCandidat
         out.push(row?);
     }
     Ok(out)
+}
+
+/// Source of a title's release date for the cheap year pass. A trait
+/// so tests can mock TMDB (A6) without network.
+pub trait YearFetcher: Clone + Send + Sync + 'static {
+    fn fetch_date(
+        &self,
+        kind: String,
+        tmdb_id: i64,
+    ) -> impl std::future::Future<Output = Result<Option<String>>> + Send;
+}
+
+impl YearFetcher for Arc<Tmdb> {
+    async fn fetch_date(&self, kind: String, tmdb_id: i64) -> Result<Option<String>> {
+        // Details only — no image/cast downloads (that is the heavy pass).
+        if kind == "series" {
+            Ok(self.tv_details(tmdb_id).await?.first_air_date)
+        } else {
+            Ok(self.movie_details(tmdb_id).await?.release_date)
+        }
+    }
+}
+
+fn year_candidates(conn: &Connection) -> Result<Vec<RepairCandidate>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, kind, tmdb_id FROM titles \
+         WHERE match_status IN ('matched', 'manual') AND tmdb_id IS NOT NULL AND hidden = 0 \
+           AND year IS NULL AND release_date IS NULL ORDER BY id",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(RepairCandidate {
+            id: r.get(0)?,
+            kind: r.get(1)?,
+            tmdb_id: r.get(2)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+/// Titles still needing any metadata repair (cheap year pass or the
+/// capped heavy poster/cast pass). Drives "Refresh metadata now"
+/// looping until this reaches 0 (or stops making progress).
+pub fn metadata_repair_candidates(conn: &Connection) -> Result<usize> {
+    let n: i64 = conn.query_row(
+        "SELECT count(*) FROM titles \
+         WHERE match_status IN ('matched', 'manual') AND tmdb_id IS NOT NULL AND hidden = 0 \
+           AND (poster_path IS NULL OR ambient_rgb IS NULL OR imdb_id IS NULL \
+                OR (year IS NULL AND release_date IS NULL) \
+                OR (cast_json LIKE '%\"profile_path\":\"/%' \
+                    AND cast_json NOT LIKE '%\"profile\":\"cast/%'))",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(n as usize)
+}
+
+/// Cheap, uncapped year repair (A6/B6): details calls only, batches
+/// of 20, concurrency 4, one retry per title. Returns (repaired,
+/// failed) and records the summary for Diagnostics.
+pub async fn repair_years_network<F: YearFetcher>(
+    db: &Arc<Mutex<Connection>>,
+    fetcher: F,
+) -> Result<(usize, usize)> {
+    let candidates = {
+        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+        year_candidates(&conn)?
+    };
+    let (mut repaired, mut failed) = (0usize, 0usize);
+    for batch in candidates.chunks(20) {
+        for group in batch.chunks(4) {
+            let mut set = tokio::task::JoinSet::new();
+            for c in group {
+                let fetcher = fetcher.clone();
+                let (id, kind, tmdb_id) = (c.id, c.kind.clone(), c.tmdb_id);
+                set.spawn(async move {
+                    let first = fetcher.fetch_date(kind.clone(), tmdb_id).await;
+                    let result = match first {
+                        Ok(v) => Ok(v),
+                        Err(_) => fetcher.fetch_date(kind, tmdb_id).await, // retry once
+                    };
+                    (id, result)
+                });
+            }
+            while let Some(joined) = set.join_next().await {
+                let (id, result) = match joined {
+                    Ok(v) => v,
+                    Err(e) => {
+                        eprintln!("mmovie: year repair task failed: {e}");
+                        failed += 1;
+                        continue;
+                    }
+                };
+                match result {
+                    Ok(Some(date)) if date.len() >= 4 => {
+                        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                        conn.execute(
+                            "UPDATE titles SET release_date = ?1, \
+                             year = CAST(substr(?1, 1, 4) AS INTEGER) WHERE id = ?2",
+                            params![date, id],
+                        )?;
+                        repaired += 1;
+                    }
+                    Ok(_) => {
+                        eprintln!("mmovie: TMDB has no release date for title {id}");
+                        failed += 1;
+                    }
+                    Err(e) => {
+                        eprintln!("mmovie: year repair failed for title {id}: {e}");
+                        failed += 1;
+                    }
+                }
+            }
+        }
+    }
+    {
+        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+        crate::db::queries::record_repair(&conn, repaired, failed)?;
+    }
+    Ok((repaired, failed))
 }
 
 /// Local ambient backfill for ALL titles with a cached poster but no
@@ -1052,7 +1175,8 @@ mod tests {
             .collect();
         assert!(ids.contains(&1003));
         assert!(!ids.contains(&1004));
-        // Everything present but year missing -> candidate (V10 refresh).
+        // Everything present but year missing -> NOT a heavy-repair
+        // candidate; the cheap repair_years_network pass owns years (A6).
         conn.execute(
             "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, imdb_id) \
              VALUES ('series', 'YearMissing', 1005, 'matched', 'posters/g.jpg', '#112233', 'tt0001005')",
@@ -1064,7 +1188,7 @@ mod tests {
             .iter()
             .map(|c| c.tmdb_id)
             .collect();
-        assert!(ids.contains(&1005));
+        assert!(!ids.contains(&1005));
     }
 
     #[test]
@@ -1235,5 +1359,49 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    #[derive(Clone)]
+    struct MockYears;
+    impl YearFetcher for MockYears {
+        async fn fetch_date(&self, _kind: String, tmdb_id: i64) -> Result<Option<String>> {
+            Ok(Some(format!("{}-01-15", 2000 + tmdb_id)))
+        }
+    }
+
+    #[tokio::test]
+    async fn repair_years_network_fills_all_without_heavy_pass() {
+        let db = Arc::new(Mutex::new(open_in_memory().unwrap()));
+        {
+            let conn = db.lock().unwrap();
+            for (kind, tmdb) in [("series", 1), ("series", 2), ("movie", 3)] {
+                // Poster/cast/imdb complete: heavy pass must not pick
+                // these up; only the year is missing.
+                conn.execute(
+                    "INSERT INTO titles (kind, title, tmdb_id, match_status, poster_path, ambient_rgb, imdb_id) \
+                     VALUES (?1, 'T', ?2, 'matched', 'posters/x.jpg', '#112233', 'tt0000001')",
+                    params![kind, tmdb],
+                )
+                .unwrap();
+            }
+            assert_eq!(repair_candidates(&conn, 50).unwrap().len(), 0);
+            assert_eq!(metadata_repair_candidates(&conn).unwrap(), 3);
+        }
+        let (repaired, failed) = repair_years_network(&db, MockYears).await.unwrap();
+        assert_eq!((repaired, failed), (3, 0));
+        let conn = db.lock().unwrap();
+        let years: Vec<i64> = {
+            let mut stmt = conn
+                .prepare("SELECT year FROM titles ORDER BY tmdb_id")
+                .unwrap();
+            let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+            rows.collect::<std::result::Result<_, _>>().unwrap()
+        };
+        assert_eq!(years, vec![2001, 2002, 2003]);
+        assert_eq!(metadata_repair_candidates(&conn).unwrap(), 0);
+        let health = crate::db::queries::library_health(&conn).unwrap();
+        assert_eq!((health.total, health.matched, health.year_null), (3, 3, 0));
+        assert_eq!(health.last_repair_repaired, Some(3));
+        assert!(health.last_repair_at.is_some());
     }
 }

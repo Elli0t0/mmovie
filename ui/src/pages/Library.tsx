@@ -9,9 +9,7 @@ import AmbientLayer from "../components/AmbientLayer";
 import EmptyState from "../components/EmptyState";
 import { toast } from "../components/toast";
 
-const GAP = 16;
 const META_H = 52;
-const MIN_CARD = 150;
 
 function useDebounced<T>(value: T, ms = 250) {
   const [v, setV] = useState(value);
@@ -88,9 +86,10 @@ export default function Library() {
   }, []);
 
   const [sheet, setSheet] = useState(false);
-  const activeFilters = [watched, minRating, unmatched && "1", favorite && "1"].filter(
-    Boolean,
-  ).length;
+  const activeFilters = [
+    watched, minRating, unmatched && "1", favorite && "1",
+    yearFrom && "1", runtimeMin && "1", runtimeMax && "1",
+  ].filter(Boolean).length;
   const anyFilter = Boolean(
     kind || genre || yearFrom || yearTo || runtimeMin || runtimeMax || activeFilters,
   );
@@ -151,9 +150,14 @@ export default function Library() {
     setWidth(el.clientWidth); // ResizeObserver corrects to content box
     return () => ro.disconnect();
   }, []);
-  const cols = Math.max(2, Math.floor((width + GAP) / (MIN_CARD + GAP)));
-  const cardW = width > 0 ? (width - GAP * (cols - 1)) / cols : MIN_CARD;
-  const rowH = Math.round(cardW * 1.5) + META_H + GAP;
+  // Phones: always 3 columns (B7 — 2 huge columns felt like a gallery).
+  const gap = width > 0 && width < 480 ? 10 : 16;
+  const minCard = width > 0 && width < 480 ? 104 : 150;
+  const cols = width > 0 && width < 480
+    ? 3
+    : Math.max(3, Math.floor((width + gap) / (minCard + gap)));
+  const cardW = width > 0 ? (width - gap * (cols - 1)) / cols : minCard;
+  const rowH = Math.round(cardW * 1.5) + META_H + gap;
   const rows = Math.ceil(items.length / cols);
   // Scroll position in a ref; storage written once on unmount (P3).
   const scrollTop = useRef(Number(sessionStorage.getItem("lib-scroll") ?? 0));
@@ -186,7 +190,7 @@ export default function Library() {
   }, [filterKey]);
 
   const resetFilters = () =>
-    patch({ watched: "", min: "", unmatched: "", fav: "" });
+    patch({ watched: "", min: "", unmatched: "", fav: "", from: "", to: "", rtmin: "", rtmax: "" });
 
   return (
     <div className="relative flex h-full flex-col">
@@ -195,7 +199,7 @@ export default function Library() {
           <h1 className="page-title">Library</h1>
           <span className="text-xs text-muted">{items.length}</span>
         </div>
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div className="fade-x flex gap-2 overflow-x-auto pb-1">
           <select
             aria-label="Kind"
             value={kind}
@@ -219,46 +223,6 @@ export default function Library() {
                 {g}
               </option>
             ))}
-          </select>
-          <select
-            aria-label="Decade"
-            value={decade}
-            onChange={(e) =>
-              patch(
-                e.target.value
-                  ? { from: e.target.value, to: String(Number(e.target.value) + 9) }
-                  : { from: "", to: "" },
-              )
-            }
-            className={pillClass(Boolean(decade))}
-          >
-            <option value="">All decades</option>
-            {DECADES.map((d) => (
-              <option key={d} value={d}>
-                {d}s
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Runtime"
-            value={runtime}
-            onChange={(e) =>
-              patch(
-                e.target.value === "lt90"
-                  ? { rtmin: "", rtmax: "89" }
-                  : e.target.value === "90-119"
-                    ? { rtmin: "90", rtmax: "119" }
-                    : e.target.value === "120plus"
-                      ? { rtmin: "120", rtmax: "" }
-                      : { rtmin: "", rtmax: "" },
-              )
-            }
-            className={pillClass(Boolean(runtime))}
-          >
-            <option value="">Any runtime</option>
-            <option value="lt90">Under 90 min</option>
-            <option value="90-119">90–119 min</option>
-            <option value="120plus">120+ min</option>
           </select>
           <select
             aria-label="Sort by"
@@ -326,7 +290,7 @@ export default function Library() {
               className="absolute left-0 top-0 grid w-full"
               style={{
                 height: rowH,
-                columnGap: GAP,
+                columnGap: gap,
                 transform: `translateY(${row.start}px)`,
                 gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
               }}
@@ -382,6 +346,52 @@ export default function Library() {
                   {"★".repeat(s)}
                 </option>
               ))}
+            </select>
+          </div>
+          <div>
+            <span className={labelClass}>Decade</span>
+            <select
+              aria-label="Decade"
+              value={decade}
+              onChange={(e) =>
+                patch(
+                  e.target.value
+                    ? { from: e.target.value, to: String(Number(e.target.value) + 9) }
+                    : { from: "", to: "" },
+                )
+              }
+              className={inputClass}
+            >
+              <option value="">All decades</option>
+              {DECADES.map((d) => (
+                <option key={d} value={d}>
+                  {d}s
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <span className={labelClass}>Runtime</span>
+            <select
+              aria-label="Runtime"
+              value={runtime}
+              onChange={(e) =>
+                patch(
+                  e.target.value === "lt90"
+                    ? { rtmin: "", rtmax: "89" }
+                    : e.target.value === "90-119"
+                      ? { rtmin: "90", rtmax: "119" }
+                      : e.target.value === "120plus"
+                        ? { rtmin: "120", rtmax: "" }
+                        : { rtmin: "", rtmax: "" },
+                )
+              }
+              className={inputClass}
+            >
+              <option value="">Any runtime</option>
+              <option value="lt90">Under 90 min</option>
+              <option value="90-119">90–119 min</option>
+              <option value="120plus">120+ min</option>
             </select>
           </div>
           {(

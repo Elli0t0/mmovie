@@ -826,6 +826,75 @@ fn home_feed_on(conn: &Connection, today: &str) -> Result<HomeFeed> {
     })
 }
 
+/// Diagnostics counts (Step 7 A6). Null counts are scoped to matched
+/// titles — unmatched rows legitimately have no year/poster yet, and
+/// `year_null` must be able to reach 0.
+#[derive(Debug, Clone, Serialize)]
+pub struct LibraryHealth {
+    pub total: i64,
+    pub matched: i64,
+    pub year_null: i64,
+    pub release_date_null: i64,
+    pub poster_null: i64,
+    pub imdb_null: i64,
+    pub hidden: i64,
+    pub not_found: i64,
+    pub last_repair_repaired: Option<i64>,
+    pub last_repair_failed: Option<i64>,
+    pub last_repair_at: Option<i64>,
+}
+
+pub fn library_health(conn: &Connection) -> Result<LibraryHealth> {
+    let (total, matched, year_null, release_date_null, poster_null, imdb_null, hidden, not_found) =
+        conn.query_row(
+            "SELECT count(*), \
+             COALESCE(sum(match_status IN ('matched','manual')),0), \
+             COALESCE(sum(match_status IN ('matched','manual') AND year IS NULL),0), \
+             COALESCE(sum(match_status IN ('matched','manual') AND release_date IS NULL),0), \
+             COALESCE(sum(match_status IN ('matched','manual') AND poster_path IS NULL),0), \
+             COALESCE(sum(match_status IN ('matched','manual') AND imdb_id IS NULL),0), \
+             COALESCE(sum(hidden=1),0), \
+             COALESCE(sum(match_status='not_found'),0) FROM titles",
+            [],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                ))
+            },
+        )?;
+    let setting_i64 = |key: &str| -> Result<Option<i64>> {
+        Ok(crate::settings::get(conn, key)?.and_then(|v| v.parse().ok()))
+    };
+    Ok(LibraryHealth {
+        total,
+        matched,
+        year_null,
+        release_date_null,
+        poster_null,
+        imdb_null,
+        hidden,
+        not_found,
+        last_repair_repaired: setting_i64("last_repair_repaired")?,
+        last_repair_failed: setting_i64("last_repair_failed")?,
+        last_repair_at: setting_i64("last_repair_at")?,
+    })
+}
+
+/// Record the last metadata-repair summary for Diagnostics (A6).
+pub fn record_repair(conn: &Connection, repaired: usize, failed: usize) -> Result<()> {
+    crate::settings::set(conn, "last_repair_repaired", &repaired.to_string())?;
+    crate::settings::set(conn, "last_repair_failed", &failed.to_string())?;
+    let now: i64 = conn.query_row("SELECT unixepoch()", [], |r| r.get(0))?;
+    crate::settings::set(conn, "last_repair_at", &now.to_string())
+}
+
 pub fn set_title_hidden(conn: &Connection, title_id: i64, hidden: bool) -> Result<()> {
     conn.execute(
         "UPDATE titles SET hidden = ?1 WHERE id = ?2",

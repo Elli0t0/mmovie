@@ -67,16 +67,18 @@ select, input { color: var(--color-text); }
 .poster-frame { position: relative; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--radius-card);
   background: var(--color-surface); box-shadow: inset 0 0 0 1px var(--color-border); }
 .poster-meta { height: 52px; padding-top: 8px; overflow: hidden; }
-.poster-title { font-size: 13.5px; font-weight: 500; line-height: 1.25; overflow: hidden;
+.poster-title { font-size: 13px; font-weight: 500; line-height: 1.25; overflow: hidden;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .rating-chip { position: absolute; top: 6px; right: 6px; border-radius: 6px; padding: 2px 6px;
   font-size: 11px; font-weight: 600; background: rgb(0 0 0 / .72); color: var(--color-imdb); }
 @media (hover: hover) { .poster-frame { transition: transform .12s; } .poster:hover .poster-frame { transform: translateY(-2px); } }
 .row-scroll { scroll-snap-type: x proximity; scrollbar-width: none; }
+/* Right-edge fade hint for horizontally scrolling pill rows (A7). */
+.fade-x { mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
 .row-scroll > * { scroll-snap-align: start; }
 @media (max-width: 640px) {
   .app-shell { flex-direction: column-reverse; }
-  .app-nav { width: 100%; display: flex; gap: 2px; padding: 6px 8px;
+  .app-nav { width: 100%; display: flex; align-items: stretch; gap: 2px; padding: 6px 8px;
     background: var(--color-surface); border-right: none; border-top: 1px solid var(--color-border); }
   .app-nav > div:first-child { display: none; }
 }

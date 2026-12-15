@@ -215,6 +215,13 @@ const api3 = {
 export interface Stats {
   movies: number; series: number; episodes: number; watched: number; cache_bytes: number;
 }
+
+export interface LibraryHealth {
+  total: number; matched: number; year_null: number; release_date_null: number;
+  poster_null: number; imdb_null: number; hidden: number; not_found: number;
+  last_repair_repaired: number | null; last_repair_failed: number | null;
+  last_repair_at: number | null;
+}
 const api4 = {
   getStats: () => invoke<Stats>("get_stats"),
   clearCache: () => invoke<void>("clear_cache"),
@@ -247,6 +254,8 @@ export const androidPlay = {
 const settingsApi = {
   testTmdb: () => invoke<string>("test_tmdb"),
   fetchMetadata: () => invoke<void>("fetch_metadata"),
+  libraryHealth: () => invoke<LibraryHealth>("library_health"),
+  refreshMetadata: () => invoke<void>("refresh_metadata"),
   removeLibrary: (libraryId: number) =>
     invoke<void>("remove_library", { libraryId }),
 };

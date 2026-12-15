@@ -61,6 +61,15 @@ pub fn run() {
                     }
                 });
             }
+            // A6: cheap year pass + one heavy repair round at startup
+            // (background; no-op without a TMDB token).
+            commands::spawn_startup_repair(
+                app.handle().clone(),
+                &AppState {
+                    db: state.db.clone(),
+                    images_dir: state.images_dir.clone(),
+                },
+            );
             app.manage(state);
             Ok(())
         })
@@ -101,6 +110,8 @@ pub fn run() {
             commands::rename_collection,
             commands::reorder_collection,
             commands::fetch_metadata,
+            commands::library_health,
+            commands::refresh_metadata,
             commands::retry_match,
             commands::set_files_watched,
             commands::get_stats,

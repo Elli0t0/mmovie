@@ -91,19 +91,19 @@ export default function RandomPick() {
         </button>
       </div>
       <Sheet open={open} onClose={close} title="Random pick">
-        <div className="rounded-panel px-2 pb-2 pt-4">
+        <div className="rounded-panel px-2 pb-1 pt-2">
           {pool.isLoading && <p className="py-10 text-center text-sm text-muted">Shuffling…</p>}
           {!pool.isLoading && titles.length === 0 && (
             <p className="py-10 text-center text-sm text-muted">Nothing unwatched left — you&apos;ve seen it all.</p>
           )}
           {pick && (
             <div className="flex flex-col items-center text-center">
-              <div className={`relative h-60 w-40 shrink-0 overflow-hidden rounded-card border border-border bg-surface-2 transition duration-150 ${shuffling ? "scale-95 opacity-70" : "scale-100 opacity-100"}`}>
+              <div className={`relative h-52 w-36 shrink-0 sm:h-60 sm:w-40 overflow-hidden rounded-card border border-border bg-surface-2 transition duration-150 ${shuffling ? "scale-95 opacity-70" : "scale-100 opacity-100"}`}>
                 {poster
                   ? <img src={poster} alt="" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
                   : <span className="grid h-full place-items-center text-5xl font-light text-muted">{pick.title.slice(0, 1)}</span>}
               </div>
-              <h3 className="mt-4 max-w-full break-words text-xl font-light uppercase tracking-[0.12em]">{pick.title}</h3>
+              <h3 className="mt-3 max-w-full break-words text-xl font-light uppercase tracking-[0.12em]">{pick.title}</h3>
               <p className="mt-1 text-xs text-muted">
                 {[pick.kind === "series" ? "Series" : "Movie", pick.year, pick.runtime_min ? fmtRuntime(pick.runtime_min) : null]
                   .filter(Boolean).join(" · ")}
@@ -112,13 +112,13 @@ export default function RandomPick() {
                 {pick.tmdb_rating != null && <span className="text-gold">★ {pick.tmdb_rating.toFixed(1)} TMDB</span>}
                 {pick.imdb_rating != null && pick.imdb_rating > 0 && <span className="text-gold">{"  "}★ {pick.imdb_rating.toFixed(1)} IMDb</span>}
               </p>
-              <div className="mt-5 flex w-full gap-2">
+              <div className="mt-4 flex w-full flex-wrap gap-2">
                 <button onClick={onPlay} disabled={shuffling}
-                  className="min-h-11 flex-1 rounded-full bg-white px-5 text-sm font-medium text-black disabled:opacity-50">▶ Play</button>
+                  className="btn-primary flex-1 whitespace-nowrap disabled:opacity-50">▶ Play</button>
                 <Link to={`/title/${pick.id}`} onClick={close}
-                  className="grid min-h-11 place-items-center rounded-full border border-border px-5 text-sm">Details</Link>
+                  className="btn-ghost whitespace-nowrap">Details</Link>
                 <button onClick={() => shuffle(titles, pick.id)} disabled={shuffling || titles.length < 2}
-                  className="flex min-h-11 items-center gap-1.5 rounded-full border border-border px-4 text-sm disabled:opacity-50">
+                  className="btn-ghost whitespace-nowrap disabled:opacity-50">
                   <ShuffleIcon className="size-4" /> Reroll
                 </button>
               </div>
