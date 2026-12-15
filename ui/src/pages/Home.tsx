@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, imageUrl, type ContinueItem, type Title } from "../api";
 import PosterCard from "../components/PosterCard";
+import RandomPick from "../components/RandomPick";
 import ScoreRing from "../components/ScoreRing";
 import SectionHeader from "../components/SectionHeader";
 import Sheet from "../components/Sheet";
@@ -71,6 +72,7 @@ export default function Home() {
       {heroPicks.length > 0 ? <Hero picks={heroPicks} cont={cont.data ?? []} /> : <h1 className="page-title px-4 py-4">Home</h1>}
       {loading && <p className="px-4 pt-4 text-sm text-muted">Loading…</p>}
       {!loading && titles.length === 0 && <p className="px-4 pt-4 text-sm text-muted">No titles yet. Scan a library folder in Settings.</p>}
+      {titles.length > 0 && <RandomPick />}
       {(cont.data?.length ?? 0) > 0 && (
         <div className="pt-5"><Row title="Continue Watching" count={cont.data!.length}>
           {cont.data!.map((c) => <ContinueCard key={c.file_id} item={c} />)}

@@ -31,6 +31,9 @@ export const SlidersIcon = base(
 );
 export const BookIcon = base(<path d="M6 3.5h12A1.5 1.5 0 0 1 19.5 5v14.5H7A2.5 2.5 0 0 1 4.5 17V5A1.5 1.5 0 0 1 6 3.5zM4.5 17A2.5 2.5 0 0 1 7 14.5h12.5" />);
 export const PlayIcon = base(<path d="M8 5.5v13l11-6.5z" />);
+export const ShuffleIcon = base(
+  <path d="M3 6h4l10 12h4m0 0-3-3m3 3-3 3M3 18h4l2.5-3M13.5 9 17 6h4m0 0-3-3m3 3-3 3" />,
+);
 export const CheckIcon = base(<path d="m5 12.5 4.5 4.5L19 7.5" />);
 export const ChevronLeftIcon = base(<path d="m14.5 5.5-6.5 6.5 6.5 6.5" />);
 export const HeartIcon = base(
