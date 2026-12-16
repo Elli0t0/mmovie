@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.5.1] - 2026-12-16
+
+### Fixed
+- Black screen on launch (duplicate routes outside Routes).
+
 ## [0.5.0] - 2026-12-16
 
 ### Changed (Step 7 Phase B)
