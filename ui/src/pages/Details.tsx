@@ -70,7 +70,7 @@ export default function Details() {
             <div ref={sentinel} className="absolute top-[60%] h-px w-px" aria-hidden />
           </div>
         )}
-        <div className={`container-page gutter grid grid-cols-[112px_minmax(0,1fr)] gap-x-4 gap-y-5 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-x-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-x-10 ${backdrop ? "-mt-20 sm:-mt-24 lg:mt-0" : "pt-16"}`}>
+        <div className={`container-page gutter relative z-10 grid grid-cols-[112px_minmax(0,1fr)] gap-x-4 gap-y-5 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-x-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-x-10 ${backdrop ? "-mt-20 sm:-mt-24 lg:mt-0" : "pt-16"}`}>
           <aside className="lg:row-span-2 lg:sticky lg:top-20 lg:self-start">
             {poster && (
               <div className="poster-frame w-full shadow-[0_12px_32px_-12px_rgb(0_0_0/.8)]">
