@@ -56,3 +56,13 @@ Seed a big library for scroll tests with `scripts/seed-fake-library.sh`
 - [ ] Only one rating group on Details (no ring + two chips).
 - [ ] Poster colour glow: Off by default; Subtle adds only a soft top glow on Details.
 - [ ] Arch: perf-matrix numbers reported (separate from this step).
+
+## Step 8 owner acceptance (phone)
+- [ ] Series with Specials: Play shows S01E01, not S00E01; Specials last in season select.
+- [ ] Mark all watched on S1 keeps S1 open; button flips to "Mark all unwatched".
+- [ ] Home Continue after marking S1 shows S2E1 (not a watched episode).
+- [ ] Diary: no 20-row burst after Mark all; tap ✓ twice quickly → no duplicate row.
+- [ ] Episode rows show stills within ~2s on Wi-Fi; number tiles offline / with Episode thumbnails Off.
+- [ ] Up next row highlighted and matches the Home Continue item.
+- [ ] 10+ seasons usable via the select; no horizontal overflow at 360px.
+- [ ] Bookmark button toggles watchlist sheet; Back from a deep link lands on Home.

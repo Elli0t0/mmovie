@@ -4,8 +4,9 @@ use mmovie_core::db::queries;
 use mmovie_core::images::ImageCache;
 use mmovie_core::indexer::{index_files, IndexStats};
 use mmovie_core::metadata::{
-    backfill_ambient_local, backfill_backdrop_thumbs, backfill_imdb, enrich_pending,
-    metadata_repair_candidates, repair_missing_posters, repair_years_network, EnrichSummary,
+    backfill_ambient_local, backfill_backdrop_thumbs, backfill_imdb,
+    cache_stills as cache_stills_core, enrich_pending, metadata_repair_candidates,
+    repair_missing_posters, repair_years_network, EnrichSummary,
 };
 use mmovie_core::scanner::{FileSource, FsSource};
 use mmovie_core::{settings, tmdb::Tmdb};
@@ -695,4 +696,36 @@ pub fn set_files_watched(
 ) -> Result<(), String> {
     let mut conn = state.lock_db();
     queries::set_files_watched(&mut conn, &file_ids, watched).map_err(err)
+}
+
+/// Phase E: download one season's episode stills (w300). Silent on
+/// failure — offline just leaves number tiles. No-op when the
+/// episode_stills setting is off.
+#[tauri::command]
+pub async fn cache_stills(
+    state: State<'_, AppState>,
+    title_id: i64,
+    season: i64,
+) -> Result<(), String> {
+    let (paths, proxy) = {
+        let conn = state.lock_db();
+        if settings::get(&conn, "episode_stills")
+            .map_err(err)?
+            .as_deref()
+            == Some("off")
+        {
+            return Ok(());
+        }
+        (
+            queries::episode_still_paths(&conn, title_id, season).map_err(err)?,
+            settings::get(&conn, "proxy_url").map_err(err)?,
+        )
+    };
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let http = mmovie_core::tmdb::http_client(proxy.as_deref()).map_err(err)?;
+    let images = ImageCache::new(state.images_dir.clone());
+    cache_stills_core(&paths, &http, &images).await;
+    Ok(())
 }

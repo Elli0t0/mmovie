@@ -114,6 +114,7 @@ pub fn run() {
             commands::refresh_metadata,
             commands::retry_match,
             commands::set_files_watched,
+            commands::cache_stills,
             commands::get_stats,
             commands::clear_cache,
         ])

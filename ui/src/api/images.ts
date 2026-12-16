@@ -12,3 +12,6 @@ export function imageSrc(rel: string | null | undefined): string | null {
 /** Small backdrop for tiles; falls back to the full one via <img onError>. */
 export const thumbOf = (rel: string | null | undefined) =>
   rel ? rel.replace(/^backdrops\//, "backdrops_sm/") : null;
+/** "/abc.jpg" -> "stills/abc.jpg" (raw TMDB still_path to cache rel). */
+export const stillOf = (p: string | null | undefined) =>
+  p ? `stills/${p.replace(/^\//, "")}` : null;

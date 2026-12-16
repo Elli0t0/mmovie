@@ -128,7 +128,9 @@ pub fn get_title_details(conn: &Connection, title_id: i64) -> Result<Option<Titl
             "SELECT e.id, e.season, e.episode, e.name, e.overview, e.still_path, \
              e.runtime_min, f.id, COALESCE(w.progress_seconds,0), \
              COALESCE(w.duration_seconds,0), COALESCE(w.is_watched,0) \
-             FROM episodes e LEFT JOIN files f ON f.episode_id = e.id AND f.missing = 0 \
+             FROM episodes e LEFT JOIN files f ON f.id = ( \
+               SELECT MIN(f2.id) FROM files f2 \
+               WHERE f2.episode_id = e.id AND f2.missing = 0) \
              LEFT JOIN watch_state w ON w.file_id = f.id \
              WHERE e.series_id = ?1 ORDER BY e.season, e.episode",
         )?;
@@ -250,7 +252,7 @@ pub fn was_watched(conn: &Connection, file_id: i64) -> bool {
     .unwrap_or(false)
 }
 
-pub fn set_file_watched(conn: &Connection, file_id: i64, watched: bool) -> Result<()> {
+fn set_file_watched_inner(conn: &Connection, file_id: i64, watched: bool, log: bool) -> Result<()> {
     let already = watched && was_watched(conn, file_id);
     conn.execute(
         "INSERT INTO watch_state (file_id, is_watched, progress_seconds, last_played_at) \
@@ -260,10 +262,24 @@ pub fn set_file_watched(conn: &Connection, file_id: i64, watched: bool) -> Resul
          progress_seconds = CASE WHEN excluded.is_watched=1 THEN 0 ELSE progress_seconds END",
         params![file_id, watched as i64],
     )?;
-    if watched && !already {
+    if watched && !already && log {
         log_watch(conn, file_id)?;
+    } else if !watched {
+        // Accidental toggle: drop the diary row created in the last
+        // 10 minutes (older history stays).
+        conn.execute(
+            "DELETE FROM watch_log WHERE id = ( \
+               SELECT id FROM watch_log WHERE file_id = ?1 \
+               ORDER BY id DESC LIMIT 1) \
+             AND watched_at > unixepoch() - 600",
+            params![file_id],
+        )?;
     }
     Ok(())
+}
+
+pub fn set_file_watched(conn: &Connection, file_id: i64, watched: bool) -> Result<()> {
+    set_file_watched_inner(conn, file_id, watched, true)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -393,10 +409,27 @@ pub fn recap_stats(conn: &Connection) -> Result<RecapStats> {
     })
 }
 
+/// Raw TMDB still paths for one season (Phase E cache_stills).
+pub fn episode_still_paths(conn: &Connection, title_id: i64, season: i64) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT still_path FROM episodes \
+         WHERE series_id = ?1 AND season = ?2 AND still_path IS NOT NULL \
+         ORDER BY episode",
+    )?;
+    let rows = stmt.query_map(params![title_id, season], |r| r.get::<_, String>(0))?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
 pub fn set_files_watched(conn: &mut Connection, file_ids: &[i64], watched: bool) -> Result<()> {
     let tx = conn.transaction()?;
     for id in file_ids {
-        set_file_watched(&tx, *id, watched)?;
+        // Bulk mark = filling in history, not "watched just now":
+        // no watch_log rows (no Diary/Recap burst).
+        set_file_watched_inner(&tx, *id, watched, false)?;
     }
     tx.commit()?;
     Ok(())
@@ -519,7 +552,8 @@ pub fn continue_watching(conn: &Connection) -> Result<Vec<ContinueItem>> {
             "WITH last_played AS ( \
                SELECT e.series_id, e.season, e.episode, w.is_watched, w.last_played_at, \
                       ROW_NUMBER() OVER (PARTITION BY e.series_id \
-                                         ORDER BY w.last_played_at DESC) AS rn \
+                                         ORDER BY w.last_played_at DESC, \
+                                                  e.season DESC, e.episode DESC) AS rn \
                FROM watch_state w \
                JOIN files f ON f.id = w.file_id \
                JOIN episodes e ON e.id = f.episode_id \
@@ -532,7 +566,9 @@ pub fn continue_watching(conn: &Connection) -> Result<Vec<ContinueItem>> {
                JOIN episodes e ON e.series_id = l.series_id AND e.season > 0 \
                               AND (e.season, e.episode) > (l.season, l.episode) \
                JOIN files f ON f.episode_id = e.id AND f.missing = 0 \
+               LEFT JOIN watch_state w2 ON w2.file_id = f.id \
                WHERE l.rn = 1 AND l.is_watched = 1 \
+                 AND COALESCE(w2.is_watched, 0) = 0 \
              ) \
              SELECT c.file_id, t.id, t.title, t.poster_path, t.backdrop_path, \
                     c.season, c.episode, c.last_played_at \
@@ -1271,6 +1307,78 @@ mod continue_tests {
         add_ep(&conn, 1, 1, true, 0.0, 100);
         assert!(continue_watching(&conn).unwrap().is_empty());
     }
+
+    #[test]
+    fn next_up_after_bulk_mark_skips_watched_and_ties() {
+        let conn = setup();
+        // Bulk mark: S1E1-E3 watched with the SAME last_played_at;
+        // E4 already watched earlier, E5 is the real next-up.
+        for ep in 1..=3 {
+            add_ep(&conn, 1, ep, true, 0.0, 1000);
+        }
+        add_ep(&conn, 1, 4, true, 0.0, 500);
+        add_ep(&conn, 1, 5, false, 0.0, 0);
+        conn.execute("DELETE FROM watch_state WHERE last_played_at=0", [])
+            .unwrap();
+        let items = continue_watching(&conn).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].season, items[0].episode), (Some(1), Some(5)));
+    }
+
+    #[test]
+    fn details_one_row_per_episode_with_two_files() {
+        let conn = setup();
+        add_ep(&conn, 1, 1, false, 0.0, 0);
+        let eid: i64 = conn
+            .query_row("SELECT id FROM episodes", [], |r| r.get(0))
+            .unwrap();
+        conn.execute(
+            "INSERT INTO files (library_id,location,rel_path,size,modified,episode_id) \
+             VALUES (1,'/tmp/s1e1-4k.mkv','/tmp/s1e1-4k.mkv',2,1,?1)",
+            params![eid],
+        )
+        .unwrap();
+        let d = get_title_details(&conn, 1).unwrap().unwrap();
+        assert_eq!(d.episodes.len(), 1);
+        assert!(d.episodes[0].file_id.is_some());
+    }
+
+    #[test]
+    fn bulk_mark_writes_no_watch_log() {
+        let (mut conn, lib) = list_setup();
+        let a = add_movie(&conn, lib, "Bulk A", "matched");
+        let b = add_movie(&conn, lib, "Bulk B", "matched");
+        let ids: Vec<i64> = [a, b]
+            .iter()
+            .map(|id| {
+                conn.query_row("SELECT id FROM files WHERE title_id=?1", [id], |r| r.get(0))
+                    .unwrap()
+            })
+            .collect();
+        set_files_watched(&mut conn, &ids, true).unwrap();
+        assert!(list_watch_log(&conn, 10).unwrap().is_empty());
+        // Single mark still logs.
+        set_file_watched(&conn, ids[0], false).unwrap();
+        set_file_watched(&conn, ids[0], true).unwrap();
+        assert_eq!(list_watch_log(&conn, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn unwatch_keeps_old_watch_log_row() {
+        let (conn, lib) = list_setup();
+        let id = add_movie(&conn, lib, "Old", "matched");
+        let fid: i64 = conn
+            .query_row("SELECT id FROM files WHERE title_id=?1", [id], |r| r.get(0))
+            .unwrap();
+        set_file_watched(&conn, fid, true).unwrap();
+        conn.execute(
+            "UPDATE watch_log SET watched_at = unixepoch() - 3600 WHERE file_id=?1",
+            params![fid],
+        )
+        .unwrap();
+        set_file_watched(&conn, fid, false).unwrap();
+        assert_eq!(list_watch_log(&conn, 10).unwrap().len(), 1);
+    }
     // ---- Phase A: prune / remove_library / list_titles ----
 
     fn add_movie(conn: &Connection, lib: i64, title: &str, status: &str) -> i64 {
@@ -1809,9 +1917,12 @@ mod continue_tests {
             )
             .unwrap();
         assert!(lp.is_some());
+        // Accidental toggle: unwatch drops the fresh diary row,
+        // re-marking creates exactly one again.
         set_file_watched(&conn, fid, false).unwrap();
+        assert_eq!(list_watch_log(&conn, 10).unwrap().len(), 0);
         set_file_watched(&conn, fid, true).unwrap();
-        assert_eq!(list_watch_log(&conn, 10).unwrap().len(), 2);
+        assert_eq!(list_watch_log(&conn, 10).unwrap().len(), 1);
     }
     // ---- G7: watchlist + Letterboxd import ----
 

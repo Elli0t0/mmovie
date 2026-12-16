@@ -29,3 +29,19 @@ export const parseJson = <T,>(s: string | null, fallback: T): T => {
   try { return JSON.parse(s) as T; } catch { return fallback; }
 };
 export const pad = (n: number) => String(n).padStart(2, "0");
+
+import type { EpisodeRow } from "../../api";
+
+/** Next unwatched playable regular episode (never Specials). */
+export const findNextUp = (eps: EpisodeRow[]): EpisodeRow | undefined =>
+  eps.find((e) => e.season > 0 && e.file_id != null && !e.is_watched);
+
+/** What the Play button should open: next-up, else first regular, else anything. */
+export const findPrimary = (eps: EpisodeRow[]): EpisodeRow | undefined =>
+  findNextUp(eps)
+  ?? eps.find((e) => e.season > 0 && e.file_id != null)
+  ?? eps.find((e) => e.file_id != null);
+
+/** Seasons ascending, Specials (0) last. */
+export const orderedSeasons = (eps: EpisodeRow[]): number[] =>
+  [...new Set(eps.map((e) => e.season))].sort((a, b) => (a || 1e9) - (b || 1e9));

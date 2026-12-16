@@ -1,7 +1,14 @@
 import type { TitleDetails } from "../../api";
 import { CheckIcon, HeartIcon, PlayIcon } from "../../components/icons";
 import RatingStars from "../../components/RatingStars";
-import { pad } from "./palette";
+import { findNextUp, findPrimary, pad } from "./palette";
+
+const BookmarkIcon = ({ filled, className }: { filled?: boolean; className?: string }) => (
+  <svg viewBox="0 0 24 24" className={className} fill={filled ? "currentColor" : "none"}
+    stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+    <path d="M6 4h12v17l-6-4-6 4z" />
+  </svg>
+);
 
 type Props = {
   data: TitleDetails;
@@ -10,12 +17,12 @@ type Props = {
   onWatched: (fileId: number, watched: boolean) => void;
   onRating: (rating: number | null) => void;
 };
-/** B4: [Play flex-1] [♥] [✓ watched] on one row, Watchlist ghost row below,
- * rating stars on their own line. Solid gold Play on every title. */
+/** [Play flex-1] [bookmark] [♥] [✓ watched] on one row, rating stars
+ * on their own line. Solid gold Play on every title. */
 export default function ActionRow({ data, onPlay, onFavorite, onList, onWatched, onRating }: Props) {
   const isSeries = data.title.kind === "series";
-  const nextUp = data.episodes.find((e) => e.file_id != null && !e.is_watched);
-  const primaryEp = nextUp ?? data.episodes.find((e) => e.file_id != null);
+  const nextUp = findNextUp(data.episodes);
+  const primaryEp = findPrimary(data.episodes);
   const iconBtn = "grid size-11 shrink-0 place-items-center rounded-full bg-white/[.06]";
   return (
     <div>
@@ -35,6 +42,12 @@ export default function ActionRow({ data, onPlay, onFavorite, onList, onWatched,
                 {data.progress_seconds > 30 && !data.is_watched ? "Resume" : "Play"}
               </button>
             )}
+        <button aria-label={data.watchlist ? "Remove from watchlist" : "Add to watchlist"}
+          aria-pressed={data.watchlist}
+          className={`${iconBtn} ${data.watchlist ? "text-accent" : "text-white/80"}`}
+          onClick={onList}>
+          <BookmarkIcon filled={data.watchlist} className="size-6" />
+        </button>
         <button aria-label={data.favorite ? "Remove from favorites" : "Add to favorites"} aria-pressed={data.favorite}
           className={`${iconBtn} ${data.favorite ? "text-danger" : "text-white/80"}`} onClick={onFavorite}>
           <HeartIcon className="size-6" />
@@ -46,11 +59,6 @@ export default function ActionRow({ data, onPlay, onFavorite, onList, onWatched,
             <CheckIcon className="size-6" />
           </button>
         )}
-      </div>
-      <div className="mt-2 flex">
-        <button className="btn-ghost whitespace-nowrap" aria-pressed={data.watchlist} onClick={onList}>
-          {data.watchlist ? "✓ Watchlist" : "+ Watchlist"}
-        </button>
       </div>
       <div className="mt-3 flex items-center gap-2">
         <span className="text-sm text-white/70">My rating</span>
