@@ -18,7 +18,7 @@ export default function Sheet({ open, onClose, title, children }: {
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/70 sm:items-center" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={title}
-        className="max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-[20px] bg-surface px-4 pt-3 sm:rounded-[20px]"
+        className="sheet-up max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-[20px] bg-surface px-4 pt-3 sm:rounded-[20px]"
         style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 16px)" }}
         onClick={(e) => e.stopPropagation()}>
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/15 sm:hidden" />

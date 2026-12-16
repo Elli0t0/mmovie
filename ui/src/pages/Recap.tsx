@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import AmbientLayer from "../components/AmbientLayer";
+import { BookIcon } from "../components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import EmptyState from "../components/EmptyState";
@@ -43,16 +43,16 @@ export default function Recap() {
     cells.push({ key, count: counts.get(key) ?? 0, future: d > today });
   }
   const shade = (c: number) =>
-    c === 0 ? "bg-surface-2" : c === 1 ? "bg-gold/40" : c === 2 ? "bg-gold/70" : "bg-gold";
+    c === 0 ? "bg-surface-2" : c === 1 ? "bg-accent/40" : c === 2 ? "bg-accent/70" : "bg-accent";
 
   return (
-    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="container-page relative pb-6 pt-4">
+    <div className="relative min-h-full"><div className="container-page relative pb-6 pt-4">
       <div className="mb-4 flex items-baseline justify-between gutter">
-        <h1 className="page-title">Recap</h1>
+        <h1 className="t-page">Recap</h1>
         <Link to="/diary" className="text-sm text-accent">Diary</Link>
       </div>
       {!isLoading && s && s.total === 0 && (
-        <EmptyState title="Nothing watched yet" body="Your recap builds itself as you watch." />
+        <EmptyState icon={BookIcon} title="Nothing watched yet" body="Your recap builds itself as you watch." />
       )}
       {s && s.total > 0 && (
         <>
@@ -87,7 +87,7 @@ export default function Recap() {
                   <div key={g.genre} className="flex items-center gap-3 text-sm">
                     <span className="w-24 shrink-0 truncate">{g.genre}</span>
                     <span className="h-2 flex-1 rounded bg-surface-2">
-                      <span className="block h-full rounded bg-gold" style={{ width: `${(g.count / maxGenre) * 100}%` }} />
+                      <span className="block h-full rounded bg-accent" style={{ width: `${(g.count / maxGenre) * 100}%` }} />
                     </span>
                     <span className="w-8 shrink-0 text-right text-muted">{g.count}</span>
                   </div>
@@ -102,7 +102,7 @@ export default function Recap() {
               <div className="space-y-2 gutter">
                 {s.histogram.map((c, i) => (
                   <div key={i} className="flex items-center gap-3 text-sm">
-                    <span className="w-24 shrink-0 text-gold">{"★".repeat(i + 1)}</span>
+                    <span className="w-24 shrink-0 text-accent">{"★".repeat(i + 1)}</span>
                     <span className="h-2 flex-1 rounded bg-surface-2">
                       <span className="block h-full rounded bg-accent" style={{ width: `${(c / maxHist) * 100}%` }} />
                     </span>
@@ -120,7 +120,7 @@ export default function Recap() {
                 const on = s.total >= a.at;
                 return (
                   <span key={a.at}
-                    className={`rounded-full gutter py-2 text-sm ${on ? "bg-gold text-black" : "bg-surface text-muted"}`}>
+                    className={`rounded-full gutter py-2 text-sm ${on ? "bg-accent text-black" : "bg-surface text-muted"}`}>
                     {a.name} · {a.at}
                   </span>
                 );

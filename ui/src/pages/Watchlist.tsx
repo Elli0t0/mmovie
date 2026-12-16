@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from "react";
-import AmbientLayer from "../components/AmbientLayer";
+import { BookIcon } from "../components/icons";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ImportedEntry } from "../api";
@@ -17,7 +17,7 @@ function ImportedCard({ e, onRemove }: { e: ImportedEntry; onRemove: (id: number
       <div className="mt-1.5 line-clamp-2 min-h-8 text-[12px] font-medium leading-tight">{e.name}</div>
       <div className="flex items-center justify-between text-[11px] text-muted">
         <span>{e.year ?? ""}</span>
-        {e.title_id != null && <span className="text-gold">In library</span>}
+        {e.title_id != null && <span className="text-accent">In library</span>}
       </div>
     </>
   );
@@ -75,9 +75,9 @@ export default function Watchlist() {
       .catch((e) => toast.error(String(e)));
 
   return (
-    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="container-page relative pb-6 pt-4">
+    <div className="relative min-h-full"><div className="container-page relative pb-6 pt-4">
       <div className="gutter mb-4 flex items-baseline justify-between">
-        <h1 className="page-title">Watchlist</h1>
+        <h1 className="t-page">Watchlist</h1>
         <Link to="/collections" className="text-sm text-accent">Collections</Link>
       </div>
       <div className="gutter mb-6">
@@ -102,7 +102,7 @@ export default function Watchlist() {
         </p>
       </div>
       {empty && (
-<EmptyState title="Nothing here yet" body="Tap + Watchlist on a title, or import your Letterboxd watchlist." />
+<EmptyState icon={BookIcon} title="Nothing here yet" body="Tap + Watchlist on a title, or import your Letterboxd watchlist." />
       )}
       {(watchlist.data?.length ?? 0) > 0 && (
         <section className="mb-6">

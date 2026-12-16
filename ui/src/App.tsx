@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
-import { HashRouter, NavLink, Route, Routes } from "react-router-dom";
+import { HashRouter, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { listen } from "@tauri-apps/api/event";
 import { useQueryClient } from "@tanstack/react-query";
 import ToastHost from "./components/ToastHost";
@@ -25,7 +25,7 @@ const tabs = [
 ];
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   `flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-panel px-1 py-2 text-[11px] sm:min-h-11 sm:flex-none sm:flex-row sm:justify-start sm:gap-3 sm:px-3 sm:text-sm ${
-    isActive ? "bg-surface-2 text-text shadow-[inset_0_3px_0_var(--color-accent)] sm:shadow-[inset_3px_0_0_var(--color-accent)]" : "text-muted"}`;
+    isActive ? "bg-white/[.06] text-accent" : "text-muted"}`;
 
 type Progress = { done: number; total: number };
 type EnrichSummary = { matched: number; not_found: number; failed: number; images_failed: number };
@@ -114,7 +114,7 @@ export default function App() {
             </div>
           )}
           <Suspense fallback={<p className="p-6 text-muted">Loading…</p>}>
-          <Routes>
+          <PageRoutes />
             <Route path="/" element={<Home />} />
             <Route path="/library" element={<Library />} />
             <Route path="/settings" element={<Settings />} />
@@ -122,13 +122,29 @@ export default function App() {
             <Route path="/diary" element={<Diary />} />
             <Route path="/recap" element={<Recap />} />
             <Route path="/watchlist" element={<Watchlist />} />
-            <Route path="/title/:id" element={<Details />} />
-          </Routes>
           </Suspense>
         </main>
         <ToastHost />
         {perfEnabled() && <PerfMeter />}
       </div>
     </HashRouter>
+  );
+}
+
+function PageRoutes() {
+  const { pathname } = useLocation();
+  return (
+    <div key={pathname} className="page-enter h-full">
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/library" element={<Library />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="/collections" element={<Collections />} />
+        <Route path="/diary" element={<Diary />} />
+        <Route path="/recap" element={<Recap />} />
+        <Route path="/watchlist" element={<Watchlist />} />
+        <Route path="/title/:id" element={<Details />} />
+      </Routes>
+    </div>
   );
 }

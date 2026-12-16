@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, type WatchLogEntry } from "../api";
 import { imageSrc } from "../api/images";
-import AmbientLayer from "../components/AmbientLayer";
+import { BookIcon } from "../components/icons";
 import SectionHeader from "../components/SectionHeader";
 import EmptyState from "../components/EmptyState";
 
@@ -21,7 +21,7 @@ function Row({ e }: { e: WatchLogEntry }) {
           {[e.season != null && e.episode != null ? `S${String(e.season).padStart(2, "0")}E${String(e.episode).padStart(2, "0")}` : null,
             e.year].filter(Boolean).join(" · ")}
         </div>
-        {stars > 0 && <div className="text-xs text-gold">{"★".repeat(stars)}<span className="text-muted">{"★".repeat(5 - stars)}</span></div>}
+        {stars > 0 && <div className="text-xs text-accent">{"★".repeat(stars)}<span className="text-muted">{"★".repeat(5 - stars)}</span></div>}
       </div>
       <div className="shrink-0 text-xs text-muted">
         {date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}
@@ -38,13 +38,13 @@ export default function Diary() {
     months.set(k, [...(months.get(k) ?? []), e]);
   }
   return (
-    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="container-page relative pb-6 pt-4">
+    <div className="relative min-h-full"><div className="container-page relative pb-6 pt-4">
       <div className="gutter mb-4 flex items-baseline justify-between">
-        <h1 className="page-title">Diary</h1>
+        <h1 className="t-page">Diary</h1>
         <Link to="/recap" className="text-sm text-accent">Recap</Link>
       </div>
       {!isLoading && data.length === 0 && (
-        <EmptyState title="Nothing watched yet" body="Mark something watched and it lands here." />
+        <EmptyState icon={BookIcon} title="Nothing watched yet" body="Mark something watched and it lands here." />
       )}
       {[...months.entries()].map(([month, entries]) => (
         <section key={month} className="mb-6">

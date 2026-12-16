@@ -5,8 +5,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { api } from "../api";
 import PosterCard from "../components/PosterCard";
 import Sheet from "../components/Sheet";
-import AmbientLayer from "../components/AmbientLayer";
 import EmptyState from "../components/EmptyState";
+import { GridIcon, SearchIcon } from "../components/icons";
 import { toast } from "../components/toast";
 
 const META_H = 52;
@@ -196,7 +196,7 @@ export default function Library() {
     <div className="relative flex h-full flex-col">
       <header className="container-page gutter shrink-0 space-y-3 pb-3 pt-4">
         <div className="flex items-baseline gap-2">
-          <h1 className="page-title">Library</h1>
+          <h1 className="t-page">Library</h1>
           <span className="text-xs text-muted">{items.length}</span>
         </div>
         <div className="fade-x flex gap-2 overflow-x-auto pb-1">
@@ -238,15 +238,18 @@ export default function Library() {
           </select>
         </div>
         <div className="flex gap-2">
-          <input
-            ref={searchRef}
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search"
-            aria-label="Search library"
-            className="min-h-11 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
-          />
+          <div className="relative min-w-0 flex-1">
+            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted" />
+            <input
+              ref={searchRef}
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search"
+              aria-label="Search library"
+              className="h-11 w-full rounded-[14px] bg-surface pl-10 pr-3 text-sm outline-none"
+            />
+          </div>
           <button
             onClick={() => setSheet(true)}
             className="min-h-11 shrink-0 rounded-panel bg-surface px-4 text-sm"
@@ -275,12 +278,11 @@ export default function Library() {
           scrollTop.current = e.currentTarget.scrollTop;
         }}
       >
-        <AmbientLayer kind="cool" />
         {isLoading && <p className="mt-16 text-center text-sm text-muted">Loading…</p>}
         {!isLoading && items.length === 0 && (
           anyFilter || q
-            ? <EmptyState title="No titles match" body="Try a different search or clear the filters." />
-            : <EmptyState title="Nothing here yet" body="Add a folder in Settings and scan it." action={{ label: "Settings", to: "/settings" }} />
+            ? <EmptyState icon={GridIcon} title="No titles match" body="Try a different search or clear the filters." />
+            : <EmptyState icon={GridIcon} title="Nothing here yet" body="Add a folder in Settings and scan it." action={{ label: "Settings", to: "/settings" }} />
         )}
         <div style={{ height: virt.getTotalSize(), position: "relative" }} className="relative">
           {virt.getVirtualItems().map((row) => (
