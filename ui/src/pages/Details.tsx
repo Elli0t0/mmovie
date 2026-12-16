@@ -4,13 +4,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { imageSrc } from "../api/images";
 import AmbientLayer from "../components/AmbientLayer";
+import Backdrop from "../components/Backdrop";
 import { toast } from "../components/toast";
 import { usePlayer } from "../hooks/usePlayer";
 import ActionRow from "./details/ActionRow";
 import TopBar, { useScrolledPast } from "./details/TopBar";
 import { Cast, CollectionsCard, Episodes, FixMatch, ListSheet, Notes, Overview } from "./details/Sections";
 import TitleBlock from "./details/TitleBlock";
-import { ambientPalette, parseJson } from "./details/palette";
+import { glowFor, parseJson, type GlowMode } from "./details/palette";
 
 export default function Details() {
   const { id } = useParams();
@@ -19,6 +20,7 @@ export default function Details() {
   const play = usePlayer();
   const { data } = useQuery({ queryKey: ["details", titleId], queryFn: () => api.getDetails(titleId) });
   const collections = useQuery({ queryKey: ["collections"], queryFn: api.listCollections });
+  const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
   const [listOpen, setListOpen] = useState(false);
   const [sentinel, solid] = useScrolledPast();
   const backdrop = imageSrc(data?.title.backdrop_path);
@@ -54,51 +56,53 @@ export default function Details() {
     );
   const t = data.title;
   const genres = parseJson<string[]>(t.genres, []);
-  const pal = ambientPalette(t.ambient_rgb);
+  const glowMode: GlowMode = settings.data?.poster_glow === "subtle" ? "subtle" : "off";
+  const glow = glowFor(t.ambient_rgb, glowMode);
 
   return (
     <div className="relative min-h-full">
-      <AmbientLayer backgroundImage={pal.page} />
+      {glow && <AmbientLayer backgroundImage={glow} />}
       <div className="relative">
         <TopBar title={t.title} solid={solid || !backdrop} />
         {backdrop && (
-          <div className="relative h-[38dvh] min-h-[240px] overflow-hidden bg-surface lg:h-[46dvh]">
-            <img src={backdrop} alt="" decoding="async" className="absolute inset-0 h-full w-full object-cover object-[center_20%]" />
-            <div className="absolute inset-0" style={{ backgroundImage: pal.heroFade }} />
+          <div className="relative">
+            <Backdrop src={backdrop} className="h-[38dvh] min-h-[240px] lg:h-[46dvh]" />
             <div ref={sentinel} className="absolute top-[60%] h-px w-px" aria-hidden />
           </div>
         )}
-        <div className={`container-page gutter grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-10 ${backdrop ? "" : "pt-16"}`}>
-          <aside className={`${backdrop ? "-mt-24" : ""} lg:sticky lg:top-6 lg:self-start`}>
+        <div className={`container-page gutter grid grid-cols-[112px_minmax(0,1fr)] gap-x-4 gap-y-5 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-x-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-x-10 ${backdrop ? "-mt-20 sm:-mt-24 lg:mt-0" : "pt-16"}`}>
+          <aside className="lg:row-span-2 lg:sticky lg:top-20 lg:self-start">
             {poster && (
-              <div className="poster-frame w-28 sm:w-40 lg:w-full" style={{ boxShadow: `0 18px 44px -10px ${pal.glow}` }}>
+              <div className="poster-frame w-full shadow-[0_12px_32px_-12px_rgb(0_0_0/.8)]">
                 <img src={poster} alt={t.title} decoding="async" className="absolute inset-0 size-full object-cover" />
               </div>
             )}
           </aside>
-          <div className="min-w-0 space-y-6 pb-16">
-            <TitleBlock t={t} genres={genres} pal={pal} />
-            <ActionRow data={data} pal={pal}
+          <div className="min-w-0 self-end">
+            <TitleBlock t={t} genres={genres} />
+          </div>
+          <div className="col-span-2 min-w-0 space-y-6 pb-24 lg:col-span-1 lg:col-start-2">
+            <ActionRow data={data}
               onPlay={(fileId, progress) => void play(fileId, progress)}
               onFavorite={() => saveUser.mutate({ rating: data.rating, notes: data.notes, favorite: !data.favorite })}
               onList={() => setListOpen(true)}
               onWatched={(fileId, w) => watched.mutate({ fileId, watched: w })}
               onRating={(rating) => saveUser.mutate({ rating, notes: data.notes, favorite: data.favorite })} />
-            <Overview data={data} pal={pal} />
-            <Cast data={data} pal={pal} />
-            <Episodes data={data} pal={pal}
+            <Overview data={data} />
+            <Cast data={data} />
+            <Episodes data={data}
               onPlay={(fileId, progress) => void play(fileId, progress)}
               onWatched={(fileId, w) => watched.mutate({ fileId, watched: w })}
               onSeasonWatched={(ids) => api.setFilesWatched(ids, true).then(invalidateDetails)} />
-            <Notes data={data} pal={pal}
+            <Notes data={data}
               onSave={(notes) => saveUser.mutate(
                 { rating: data.rating, notes, favorite: data.favorite },
                 { onSuccess: () => toast.success("Saved") })} />
-            <CollectionsCard data={data} pal={pal} collections={collections.data} onToggle={toggleCollection} />
-            <FixMatch data={data} pal={pal} titleId={titleId} onFixed={invalidateDetails} />
+            <CollectionsCard data={data} collections={collections.data} onToggle={toggleCollection} />
+            <FixMatch data={data} titleId={titleId} onFixed={invalidateDetails} />
           </div>
         </div>
-        <ListSheet data={data} pal={pal} collections={collections.data}
+        <ListSheet data={data} collections={collections.data}
           open={listOpen} onClose={() => setListOpen(false)}
           onWatchlist={() => api.setWatchlist(titleId, !data.watchlist).then(() => {
             invalidateDetails();

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { api, type TitleCard } from "../api";
 import { imageSrc } from "../api/images";
 import Sheet from "./Sheet";
-import { ShuffleIcon } from "./icons";
+import { ChevronRightIcon, ShuffleIcon } from "./icons";
 import { toast } from "./toast";
 import { usePlayer } from "../hooks/usePlayer";
 
@@ -80,14 +80,10 @@ export default function RandomPick() {
     <>
       <div className="gutter pt-5">
         <button onClick={() => setOpen(true)}
-          className="flex min-h-11 w-full items-center gap-3 rounded-panel border border-border bg-surface/60 p-4 text-left">
-          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-gold/15 text-gold">
-            <ShuffleIcon className="size-5" />
-          </span>
-          <span className="min-w-0">
-            <span className="block text-sm font-medium">Can&apos;t decide?</span>
-            <span className="block text-xs text-muted">Random pick from your unwatched titles</span>
-          </span>
+          className="flex h-14 w-full items-center gap-3 rounded-[14px] bg-white/[.04] px-4 text-left">
+          <ShuffleIcon className="size-5 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">Can&apos;t decide? Random pick</span>
+          <ChevronRightIcon className="size-5 shrink-0 text-muted" />
         </button>
       </div>
       <Sheet open={open} onClose={close} title="Random pick">
@@ -98,19 +94,19 @@ export default function RandomPick() {
           )}
           {pick && (
             <div className="flex flex-col items-center text-center">
-              <div className={`relative h-52 w-36 shrink-0 sm:h-60 sm:w-40 overflow-hidden rounded-card border border-border bg-surface-2 transition duration-150 ${shuffling ? "scale-95 opacity-70" : "scale-100 opacity-100"}`}>
+              <div className={`relative h-52 w-36 shrink-0 sm:h-60 sm:w-40 overflow-hidden rounded-card bg-surface-2 transition duration-150 ${shuffling ? "scale-95 opacity-70" : "scale-100 opacity-100"}`}>
                 {poster
                   ? <img src={poster} alt="" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
                   : <span className="grid h-full place-items-center text-5xl font-light text-muted">{pick.title.slice(0, 1)}</span>}
               </div>
-              <h3 className="mt-3 max-w-full break-words text-xl font-light uppercase tracking-[0.12em]">{pick.title}</h3>
+              <h3 className="mt-3 max-w-full break-words text-xl font-semibold">{pick.title}</h3>
               <p className="mt-1 text-xs text-muted">
                 {[pick.kind === "series" ? "Series" : "Movie", pick.year, pick.runtime_min ? fmtRuntime(pick.runtime_min) : null]
                   .filter(Boolean).join(" · ")}
               </p>
               <p className="mt-1 text-xs">
-                {pick.tmdb_rating != null && <span className="text-gold">★ {pick.tmdb_rating.toFixed(1)} TMDB</span>}
-                {pick.imdb_rating != null && pick.imdb_rating > 0 && <span className="text-gold">{"  "}★ {pick.imdb_rating.toFixed(1)} IMDb</span>}
+                {pick.tmdb_rating != null && <span className="text-accent">★ {pick.tmdb_rating.toFixed(1)} TMDB</span>}
+                {pick.imdb_rating != null && pick.imdb_rating > 0 && <span className="text-accent">{"  "}★ {pick.imdb_rating.toFixed(1)} IMDb</span>}
               </p>
               <div className="mt-4 flex w-full flex-wrap gap-2">
                 <button onClick={onPlay} disabled={shuffling}

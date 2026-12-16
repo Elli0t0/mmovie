@@ -1,4 +1,4 @@
-# Status checklist (Step 6, 2026-12-16, v0.4.0 + Phase 3 unreleased)
+# Status checklist (Step 7, 2026-12-16, v0.4.2 + Phase B unreleased)
 
 Honest state per milestone. "Done" = implemented and, where a device
 is involved, accepted on the user's phone. CI green alone is not done.
@@ -37,3 +37,10 @@ Phases A–F and G1–G8 implemented, awaiting phone acceptance (see QA.md).
 | 2 Visual redesign | Implemented-awaiting-device | Inter latin bundled (~48 KB), gold accent, poster-first cards, desktop two-column Details. No screenshots verified here. |
 | 3 Data/matching | Implemented-awaiting-device | Apostrophe normalize + one-shot rematch, hidden titles (migration 0010) + hide/restore UI, junk-name detector, no-year obscure-old rejection, missing-year repair, IMDb reset tests, cache invalidation. 95 core tests. |
 | 4 Verification | Partial | Gates run in CI/local; owner acceptance checklist in QA.md open. |
+
+## Step 7 (UI v2 calm + bugs)
+| Phase | State | Notes |
+|---|---|---|
+| A Bugs | Implemented-awaiting-device | Portaled sheets, Details top bar, dirty-only Save bar, nav alignment, hero buttons, Diagnostics + cheap year repair, Library 3 cols on phones, one rating group. Released as 0.4.2; owner screenshots pending. |
+| B Calm cinema | Implemented-awaiting-device | Neutral `--color-bg` canvas everywhere, solid gold accent, eased scrim to exactly bg (Home hero + Details), poster glow opt-in Subtle (default Off, Settings → Appearance), poster-beside-title Details at all sizes, sentence-case type, compact Random pick row, calm motion. No screenshots verified here. |
+| C Checks | Partial | Gates run locally/CI; owner acceptance checklist in QA.md open. Arch perf-matrix numbers still missing — smoothness NOT claimed. |

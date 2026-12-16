@@ -1,37 +1,28 @@
-export type Palette = {
-  page: string; heroFade: string; accent: string; accentText: string;
-  soft: string; card: string; border: string; chip: string; glow: string;
+/** Poster colour is opt-in and clamped so it can never get loud (B3).
+ * Everything else on Details uses neutral tokens + the global accent. */
+export type Palette = { glow: string | null };
+export const NEUTRAL = {
+  card: "rgb(255 255 255 / .04)",
+  border: "var(--color-border)",
+  chip: "rgb(255 255 255 / .06)",
+  soft: "var(--color-muted)",
 };
-/** Poster colour tints only the top gradient layer; cards stay neutral (2.5). */
-export function ambientPalette(hex: string | null): Palette {
-  const valid = hex && /^#[0-9a-f]{6}$/i.test(hex) ? hex : "#f2b33d";
-  const n = parseInt(valid.slice(1), 16);
+export type GlowMode = "off" | "subtle";
+
+function hueOf(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
   const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255);
-  const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  const l0 = (max + min) / 2, d = max - min;
-  let h = 0;
-  if (d > 0) {
-    if (max === r) h = ((g - b) / d) % 6;
-    else if (max === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
-    h *= 60; if (h < 0) h += 360;
-  }
-  const s0 = d === 0 ? 0 : d / (1 - Math.abs(2 * l0 - 1));
-  const sat = s0 < 0.08 ? 14 : Math.min(92, Math.max(38, s0 * 130 + 18));
-  const hsl = (l: number, a = 1, s = sat) => `hsla(${h.toFixed(0)}, ${s.toFixed(0)}%, ${l}%, ${a})`;
-  const accentLum = 0.62 * (1 - (sat / 100) * 0.35);
-  return {
-    page: `radial-gradient(130% 55% at 50% -5%, ${hsl(38, 0.5)} 0%, transparent 60%), ` +
-      `linear-gradient(180deg, ${hsl(24)} 0px, ${hsl(14)} 520px, var(--color-bg) 900px)`,
-    heroFade: `linear-gradient(180deg, transparent 30%, ${hsl(16, 0.55)} 70%, var(--color-bg) 100%)`,
-    accent: hsl(60, 1, Math.min(95, sat + 8)),
-    accentText: accentLum > 0.52 && h > 35 && h < 95 ? "#141005" : "#ffffff",
-    soft: hsl(72, 1, Math.min(95, sat + 5)),
-    card: "rgb(255 255 255 / .04)",
-    border: "rgb(255 255 255 / .08)",
-    chip: "rgb(255 255 255 / .06)",
-    glow: hsl(50, 0.55),
-  };
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  if (d === 0) return 0;
+  let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h *= 60;
+  return h < 0 ? h + 360 : h;
+}
+
+export function glowFor(hex: string | null, mode: GlowMode): string | null {
+  if (mode === "off" || !hex || !/^#[0-9a-f]{6}$/i.test(hex)) return null;
+  const c = `hsl(${hueOf(hex).toFixed(0)} 32% 34% / .22)`;
+  return `radial-gradient(90% 46% at 22% 0%, ${c} 0%, transparent 72%)`;
 }
 export const parseJson = <T,>(s: string | null, fallback: T): T => {
   if (!s) return fallback;

@@ -39,3 +39,7 @@ export const ChevronLeftIcon = base(<path d="m14.5 5.5-6.5 6.5 6.5 6.5" />);
 export const HeartIcon = base(
   <path d="M12 20.5C7 16.8 3.5 13.6 3.5 9.9A4.6 4.6 0 0 1 12 6.6a4.6 4.6 0 0 1 8.5 3.3c0 3.7-3.5 6.9-8.5 10.6z" />,
 );
+export const SearchIcon = base(<><circle cx="11" cy="11" r="7" /><path d="m20 20-3.8-3.8" /></>);
+export const EyeIcon = base(<><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></>);
+export const EyeOffIcon = base(<><path d="M4 4l16 16M9.9 6.2A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3 3.7M6 8.5A16.6 16.6 0 0 0 2.5 12S6 18 12 18c1 0 1.9-.2 2.8-.5" /></>);
+export const ChevronRightIcon = base(<path d="m9.5 5.5 6.5 6.5-6.5 6.5" />);

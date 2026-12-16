@@ -6,9 +6,10 @@ import { androidApi, api, isAndroid } from "../api";
 import { useJobs } from "../components/jobs";
 import { toast } from "../components/toast";
 import { folderLabel } from "../folderLabel";
+import { EyeIcon, EyeOffIcon } from "../components/icons";
 
 const inputClass =
-  "min-h-11 w-full rounded-panel bg-surface px-3 text-sm outline-none";
+  "h-12 w-full rounded-panel bg-surface px-3 text-sm outline-none";
 const labelClass = "mb-1 block text-sm text-muted";
 const btnClass =
   "min-h-11 rounded-panel bg-surface px-4 text-sm disabled:opacity-50";
@@ -191,7 +192,7 @@ export default function Settings() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 p-4 sm:p-6">
-      <h1 className="page-title">Settings</h1>
+      <h1 className="t-page">Settings</h1>
 
       {job && (
         <p role="status" className="text-sm text-muted">
@@ -199,8 +200,8 @@ export default function Settings() {
         </p>
       )}
 
-      <section className="rounded-panel border border-border bg-surface/60 p-4">
-        <h2 className="t-h2 mb-3">Library folders</h2>
+      <section className="rounded-[14px] bg-white/[.04] p-4">
+        <h2 className="t-eyebrow mb-3">Library folders</h2>
         {libraries.data?.map((l) => {
           const { name, sub } = folderLabel(l.location);
           const scanning = rescan.isPending && rescan.variables?.id === l.id;
@@ -270,7 +271,7 @@ export default function Settings() {
               onChange={(e) => setFolder(e.target.value)}
               placeholder="~/Videos"
               aria-label="Library folder path"
-              className="min-h-11 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
+              className="h-12 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
             />
             <button
               type="submit"
@@ -284,8 +285,8 @@ export default function Settings() {
         )}
       </section>
 
-      <section className="rounded-panel border border-border bg-surface/60 p-4">
-        <h2 className="t-h2 mb-3">Metadata</h2>
+      <section className="rounded-[14px] bg-white/[.04] p-4">
+        <h2 className="t-eyebrow mb-3">Metadata</h2>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -301,14 +302,15 @@ export default function Settings() {
               type={showToken ? "text" : "password"}
               value={token ?? settings.data?.tmdb_token ?? ""}
               onChange={(e) => setToken(e.target.value)}
-              className="min-h-11 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
+              className="h-12 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
             />
             <button
               type="button"
-              className={`${btnClass} shrink-0`}
+              aria-label={showToken ? "Hide token" : "Show token"}
+              className="grid size-12 shrink-0 place-items-center rounded-panel bg-surface text-muted"
               onClick={() => setShowToken((v) => !v)}
             >
-              {showToken ? "Hide" : "Show"}
+              {showToken ? <EyeOffIcon className="size-5" /> : <EyeIcon className="size-5" />}
             </button>
           </div>
           <label htmlFor="omdb-key" className={labelClass}>
@@ -321,14 +323,15 @@ export default function Settings() {
               value={omdbKey ?? settings.data?.omdb_api_key ?? ""}
               onChange={(e) => setOmdbKey(e.target.value)}
               placeholder="Paste key, Save, then Fetch posters"
-              className="min-h-11 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
+              className="h-12 min-w-0 flex-1 rounded-panel bg-surface px-3 text-sm outline-none"
             />
             <button
               type="button"
-              className={`${btnClass} shrink-0`}
+              aria-label={showOmdb ? "Hide OMDb key" : "Show OMDb key"}
+              className="grid size-12 shrink-0 place-items-center rounded-panel bg-surface text-muted"
               onClick={() => setShowOmdb((v) => !v)}
             >
-              {showOmdb ? "Hide" : "Show"}
+              {showOmdb ? <EyeOffIcon className="size-5" /> : <EyeIcon className="size-5" />}
             </button>
           </div>
           <label htmlFor="tmdb-proxy" className={labelClass}>
@@ -392,8 +395,34 @@ export default function Settings() {
         </div>
       </section>
 
-      <section className="rounded-panel border border-border bg-surface/60 p-4">
-        <h2 className="t-h2 mb-3">Player</h2>
+      <section className="rounded-[14px] bg-white/[.04] p-4">
+        <h2 className="t-eyebrow mb-3">Appearance</h2>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Poster colour glow</p>
+            <p className="text-xs text-muted">A soft tint from the poster on the title page. Off keeps every page neutral.</p>
+          </div>
+          <div className="flex shrink-0 gap-1" role="group" aria-label="Poster colour glow">
+            {(["off", "subtle"] as const).map((mode) => {
+              const on = (settings.data?.poster_glow === "subtle" ? "subtle" : "off") === mode;
+              return (
+                <button key={mode} aria-pressed={on}
+                  className={`min-h-11 rounded-full px-4 text-sm capitalize ${on ? "bg-accent font-medium text-black" : "bg-surface text-muted"}`}
+                  onClick={() =>
+                    api.setSettings({ poster_glow: mode }).then(
+                      () => qc.invalidateQueries({ queryKey: ["settings"] }),
+                      (e) => toast.error(String(e)),
+                    )}>
+                  {mode}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-[14px] bg-white/[.04] p-4">
+        <h2 className="t-eyebrow mb-3">Player</h2>
         <select
           aria-label="Android player"
           className="min-h-11 rounded-panel bg-surface px-3 text-sm"
@@ -416,8 +445,8 @@ export default function Settings() {
         </select>
       </section>
 
-      <section className="rounded-panel border border-border bg-surface/60 p-4">
-        <h2 className="t-h2 mb-3">Data</h2>
+      <section className="rounded-[14px] bg-white/[.04] p-4">
+        <h2 className="t-eyebrow mb-3">Data</h2>
         {stats.data && (
           <>
             <div className="grid grid-cols-2 gap-2">
@@ -468,9 +497,9 @@ export default function Settings() {
         </button>
       </section>
 
-      <section className="rounded-panel border border-border bg-surface/60 p-4">
+      <section className="rounded-[14px] bg-white/[.04] p-4">
         <details>
-          <summary className="t-h2 cursor-pointer">Diagnostics</summary>
+          <summary className="t-eyebrow cursor-pointer">Diagnostics</summary>
           {health.data ? (
             <>
               <div className="mt-3 grid grid-cols-2 gap-2">
@@ -513,8 +542,8 @@ export default function Settings() {
         </details>
       </section>
 
-      <section className="rounded-panel border border-border bg-surface/60 p-4">
-        <h2 className="t-h2 mb-3">About</h2>
+      <section className="rounded-[14px] bg-white/[.04] p-4">
+        <h2 className="t-eyebrow mb-3">About</h2>
         {version && <p className="mb-1 text-sm text-muted">mmovie {version}</p>}
         <p className="text-sm text-muted">
           This product uses the TMDB API but is not endorsed or certified by

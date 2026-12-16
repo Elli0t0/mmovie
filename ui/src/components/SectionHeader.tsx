@@ -1,11 +1,12 @@
+import { Link } from "react-router-dom";
+
+/** Calm section header (B5): title left, count + See all right, no line. */
 export default function SectionHeader({ title, count, to }: { title: string; count?: number; to?: string }) {
   return (
-    <h2 className="mb-3 flex items-center gap-3 gutter text-[11px] font-semibold uppercase tracking-[0.2em] text-muted">
-      <span className="h-px w-4 bg-accent" />
-      {title}
-      {count != null && <span className="font-normal opacity-60">{count}</span>}
-      <span className="h-px flex-1 bg-border" />
-      {to && <a href={`#${to}`} className="text-accent normal-case tracking-normal">See all</a>}
+    <h2 className="gutter mb-3 flex items-baseline gap-2">
+      <span className="t-h1">{title}</span>
+      {count != null && <span className="text-sm text-muted">{count}</span>}
+      {to && <Link to={to} className="ml-auto shrink-0 text-sm text-accent">See all</Link>}
     </h2>
   );
 }

@@ -44,3 +44,15 @@ Seed a big library for scroll tests with `scripts/seed-fake-library.sh`
 - [ ] "Clarksons Farm" matches after upgrade (one-shot rematch on first enrich with token); junk/personal items can be hidden (Details / Library unmatched ⋯) and restored (Settings → Data).
 - [ ] Series show their year (Alien: Earth, Shrinking, Bodies, Daredevil) after Fetch posters.
 - [ ] APK size reported in `docs/SIZE.md` (font + thumbs impact).
+
+## Step 7 owner acceptance (phone + Arch)
+- [ ] Random pick: Play / Details / Reroll fully visible on the phone, above the nav.
+- [ ] Details: no hard line under the backdrop; page colour is the same neutral dark for every title.
+- [ ] Details: scrolling shows a solid top bar with back arrow + title; nothing floats over text.
+- [ ] Play button is the same gold on every title.
+- [ ] Settings: Save bar appears only after editing, never covers a field.
+- [ ] Nav labels on one line (all five at the same height).
+- [ ] Library shows 3 columns on the phone; years visible for Alien: Earth, Bodies, Black Rabbit, Daredevil (Diagnostics `year_null = 0`).
+- [ ] Only one rating group on Details (no ring + two chips).
+- [ ] Poster colour glow: Off by default; Subtle adds only a soft top glow on Details.
+- [ ] Arch: perf-matrix numbers reported (separate from this step).

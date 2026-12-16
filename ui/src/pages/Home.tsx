@@ -3,7 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, type ContinueItem, type TitleCard } from "../api";
 import { imageSrc, thumbOf } from "../api/images";
-import AmbientLayer from "../components/AmbientLayer";
+import Backdrop from "../components/Backdrop";
+import { scrim } from "../lib/scrim";
+import { FolderIcon } from "../components/icons";
 import EmptyState from "../components/EmptyState";
 import PosterCard from "../components/PosterCard";
 import RandomPick from "../components/RandomPick";
@@ -46,18 +48,16 @@ export default function Home() {
   const loading = cont.isLoading || feed.isLoading;
   if (noLibraries) return (
     <div className="relative min-h-full">
-      <AmbientLayer kind="home" />
       <div className="container-page relative py-4">
-        <h1 className="page-title gutter pb-4">Home</h1>
-        <EmptyState title="Nothing here yet" body="Add a library folder and scan it to see your movies and series." action={{ label: "Add a folder in Settings", to: "/settings" }} />
+        <h1 className="t-page gutter pb-4">Home</h1>
+        <EmptyState icon={FolderIcon} title="Nothing here yet" body="Add a library folder and scan it to see your movies and series." action={{ label: "Add a folder in Settings", to: "/settings" }} />
       </div>
     </div>
   );
   return (
     <div className="relative min-h-full">
-      <AmbientLayer kind="home" />
       <div className="relative pb-4">
-        {heroPicks.length > 0 ? <Hero picks={heroPicks} cont={cont.data ?? []} /> : <h1 className="page-title gutter py-4">Home</h1>}
+        {heroPicks.length > 0 ? <Hero picks={heroPicks} cont={cont.data ?? []} /> : <h1 className="t-page gutter py-4">Home</h1>}
         <div className="container-page">
         {loading && <p className="gutter pt-4 text-sm text-muted">Loading…</p>}
         {!loading && !hasTitles && <EmptyState title="No titles yet" body="Scan a library folder in Settings." action={{ label: "Settings", to: "/settings" }} />}
@@ -94,7 +94,8 @@ function Hero({ picks, cont }: { picks: TitleCard[]; cont: ContinueItem[] }) {
   const details = useQuery({ queryKey: ["details", pick.id], queryFn: () => api.getDetails(pick.id) });
 
   useEffect(() => {
-    if (paused || picks.length < 2) return;
+    // No carousel autoplay on phones; swipe only (B7).
+    if (paused || picks.length < 2 || !window.matchMedia("(min-width: 1024px)").matches) return;
     const t = setInterval(() => { if (!document.hidden) setIdx((i) => (i + 1) % picks.length); }, 8000);
     return () => clearInterval(t);
   }, [paused, picks.length]);
@@ -117,23 +118,24 @@ function Hero({ picks, cont }: { picks: TitleCard[]; cont: ContinueItem[] }) {
     else toast.error("No playable file for this title");
   };
   return (
-    <section className="relative h-[clamp(380px,56dvh,640px)] overflow-hidden" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-      {backdrop && <img src={backdrop} alt="" decoding="async" className="absolute inset-0 h-full w-full object-cover object-[center_20%]" />}
-      <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/70 to-transparent" />
+    <section className="relative" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      {backdrop
+        ? <Backdrop src={backdrop} />
+        : <div className="h-[clamp(360px,52dvh,620px)] bg-surface" />}
       {pick.tmdb_rating != null && !(pick.imdb_rating != null && pick.imdb_rating > 0) && (
         <div className="absolute right-4 top-4"><ScoreRing value={pick.tmdb_rating} /></div>
       )}
-      <div className="container-page gutter absolute inset-x-0 bottom-0 space-y-3 pb-4">
+      <div className="container-page gutter relative z-10 -mt-24 space-y-3 pb-4">
         <div className="flex items-end gap-3">
-          {poster && <img src={poster} alt="" decoding="async" className="hidden aspect-[2/3] w-16 shrink-0 rounded-card border border-border object-cover min-[380px]:block" />}
+          {poster && <img src={poster} alt="" decoding="async" className="hidden aspect-[2/3] w-16 shrink-0 rounded-card object-cover sm:block" />}
           <div className="min-w-0">
-            {pick.tagline && <p className="truncate text-[10px] uppercase tracking-[0.3em] text-muted">{pick.tagline}</p>}
-            <h1 className="t-display break-words">{pick.title}</h1>
+            {pick.tagline && <p className="t-eyebrow truncate">{pick.tagline}</p>}
+            <h1 className="t-title break-words">{pick.title}</h1>
             <p className="text-xs text-muted">{[pick.year, pick.runtime_min ? fmtRuntime(pick.runtime_min) : null].filter(Boolean).join(" | ")}</p>
           </div>
         </div>
         {details.data?.title.overview && <p className="t-body line-clamp-2 max-w-2xl text-muted">{details.data.title.overview}</p>}
-        <div className="flex flex-wrap gap-2">{genresOf(details.data?.title.genres).slice(0, 3).map((g) => <span key={g} className="rounded-full border border-border px-3 py-1 text-xs">{g}</span>)}</div>
+        <div className="flex flex-wrap gap-2">{genresOf(details.data?.title.genres).slice(0, 3).map((g) => <span key={g} className="rounded-full bg-white/[.06] px-2.5 py-1 text-xs">{g}</span>)}</div>
         <div className="flex items-center gap-2">
           <button onClick={onPlay} className="btn-primary flex-1 sm:flex-none sm:min-w-[160px]">▶ Play</button>
           <Link to={`/title/${pick.id}`} className="btn-ghost whitespace-nowrap">Details</Link>
@@ -151,7 +153,7 @@ function Hero({ picks, cont }: { picks: TitleCard[]; cont: ContinueItem[] }) {
         <div className="flex flex-wrap gap-2 pb-2">
           <button aria-pressed={details.data?.watchlist ?? false}
             onClick={() => api.setWatchlist(pick.id, !(details.data?.watchlist ?? false)).then(() => { qc.invalidateQueries({ queryKey: ["details", pick.id] }); qc.invalidateQueries({ queryKey: ["watchlist"] }); })}
-            className={`min-h-11 rounded-full px-4 text-sm ${details.data?.watchlist ? "bg-gold font-medium text-black" : "bg-surface-2 text-muted"}`}>
+            className={`min-h-11 rounded-full px-4 text-sm ${details.data?.watchlist ? "bg-accent font-medium text-black" : "bg-surface-2 text-muted"}`}>
             {details.data?.watchlist ? "✓ " : "+ "}Watchlist
           </button>
           {collections.data?.map((c) => {
@@ -198,7 +200,8 @@ function MosaicTile({ title }: { title: TitleCard }) {
           className="absolute inset-0 h-full w-full object-cover"
         />
       )}
-      <span className="absolute inset-x-0 bottom-0 truncate bg-black/55 px-1.5 py-0.5 text-[10px]">{title.title}</span>
+      <span className="absolute inset-x-0 bottom-0 h-1/2" style={{ backgroundImage: scrim("to top") }} aria-hidden />
+      <span className="absolute inset-x-0 bottom-0 truncate px-2 pb-1.5 text-xs font-medium">{title.title}</span>
     </Link>
   );
 }
@@ -212,11 +215,11 @@ function FilmOfDay({ title }: { title: TitleCard }) {
   return (
     <section className="mb-6">
       <SectionHeader title="Film of the Day" />
-      <Link to={`/title/${title.id}`} className="gutter mx-4 flex gap-4 rounded-panel border border-border bg-surface/60 p-4 md:mx-8">
+      <Link to={`/title/${title.id}`} className="mx-4 flex gap-4 rounded-[14px] bg-white/[.04] p-4 md:mx-8">
         {poster && <img src={poster} alt="" decoding="async" className="aspect-[2/3] w-24 shrink-0 rounded-card object-cover" />}
         <div className="min-w-0">
-          <h3 className="text-lg font-light uppercase tracking-[0.15em]">{title.title}</h3>
-          <p className="text-xs text-gold">{[title.year, title.tmdb_rating ? `★ ${title.tmdb_rating.toFixed(1)}` : null].filter(Boolean).join(" · ")}</p>
+          <h3 className="text-lg font-semibold">{title.title}</h3>
+          <p className="text-xs text-accent">{[title.year, title.tmdb_rating ? `★ ${title.tmdb_rating.toFixed(1)}` : null].filter(Boolean).join(" · ")}</p>
           {details.data?.title.overview && <p className="mt-2 line-clamp-4 text-sm text-muted">{details.data.title.overview}</p>}
         </div>
       </Link>
@@ -236,7 +239,7 @@ function PosterRow({ title, to, items }: { title: string; to: string; items: Tit
   if (!items || items.length === 0) return null;
   return (
     <Row title={title} count={items.length} to={to}>
-      {items.map((t) => <div key={t.id} className="w-32 shrink-0 sm:w-40 xl:w-44"><PosterCard title={t} /></div>)}
+      {items.map((t) => <div key={t.id} className="w-[108px] shrink-0 sm:w-36"><PosterCard title={t} /></div>)}
     </Row>
   );
 }
@@ -251,7 +254,7 @@ function ContinueCard({ item }: { item: ContinueItem }) {
   return (
     <div className="w-64 shrink-0">
       <button aria-label={`Play ${item.title}`} onClick={() => play(item.file_id, item.progress_seconds)}
-        className="relative block aspect-video w-full overflow-hidden rounded-card border border-border bg-surface">
+        className="relative block aspect-video w-full overflow-hidden rounded-card bg-surface">
         {img && (
           <img
             src={img}
@@ -262,7 +265,7 @@ function ContinueCard({ item }: { item: ContinueItem }) {
           />
         )}
         <span className="absolute inset-0 grid place-items-center bg-black/25"><PlayIcon className="size-9 text-white" /></span>
-        {pct > 0 && <span className="absolute inset-x-0 bottom-0 h-1 bg-surface-2"><span className="block h-full bg-gold" style={{ width: `${pct}%` }} /></span>}
+        {pct > 0 && <span className="absolute inset-x-0 bottom-0 h-1 bg-surface-2"><span className="block h-full bg-accent" style={{ width: `${pct}%` }} /></span>}
       </button>
       <div className="mt-1.5 flex items-baseline justify-between text-xs">
         <Link to={`/title/${item.title_id}`} className="min-w-0 truncate">

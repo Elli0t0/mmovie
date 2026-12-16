@@ -1,5 +1,5 @@
 import { useState } from "react";
-import AmbientLayer from "../components/AmbientLayer";
+import { FolderIcon } from "../components/icons";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Collection } from "../api";
@@ -53,9 +53,9 @@ export default function Collections() {
   };
 
   return (
-    <div className="relative min-h-full"><AmbientLayer kind="cool" /><div className="container-page relative py-4">
+    <div className="relative min-h-full"><div className="container-page relative py-4">
       <div className="flex items-baseline justify-between gutter pb-4">
-        <h1 className="page-title">Collections</h1>
+        <h1 className="t-page">Collections</h1>
         <Link to="/watchlist" className="text-sm text-accent">Watchlist</Link>
       </div>
       <div className="gutter mb-6 flex gap-2" role="tablist" aria-label="Collections">
@@ -110,7 +110,7 @@ export default function Collections() {
       </form>
 
       {collections.data?.length === 0 && (
-        <EmptyState title="No collections yet" body="Create one above, then add titles from a title's page." />
+        <EmptyState icon={FolderIcon} title="No collections yet" body="Create one above, then add titles from a title's page." />
       )}
 
       {collections.data?.map((c) => (
@@ -128,7 +128,7 @@ export default function Collections() {
             </button>
           </div>
           {c.title_ids.length === 0 ? (
-<EmptyState title="Empty" body="Add titles from their details page." />
+<EmptyState icon={FolderIcon} title="Empty" body="Add titles from their details page." />
           ) : (
             <div className="gutter grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
               {c.title_ids.map((id, i) => {
@@ -190,7 +190,7 @@ function Franchises({
     return <p className="px-4 text-sm text-muted">Loading…</p>;
   if (!data?.length)
     return (
-<EmptyState title="No franchises yet" body="They appear when two or more matched movies belong to the same TMDB collection — run Fetch posters in Settings to fill this in." />
+<EmptyState icon={FolderIcon} title="No franchises yet" body="They appear when two or more matched movies belong to the same TMDB collection — run Fetch posters in Settings to fill this in." />
     );
   const nexts = data
     .map((f) => ({ f, t: f.next_title_id != null ? byId.get(f.next_title_id) : undefined }))
