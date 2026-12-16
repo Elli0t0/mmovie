@@ -5,13 +5,14 @@ import { api } from "../api";
 import { imageSrc } from "../api/images";
 import AmbientLayer from "../components/AmbientLayer";
 import Backdrop from "../components/Backdrop";
+import RatingStars from "../components/RatingStars";
 import { toast } from "../components/toast";
 import { usePlayer } from "../hooks/usePlayer";
 import ActionRow from "./details/ActionRow";
 import TopBar, { useScrolledPast } from "./details/TopBar";
 import { Cast, CollectionsCard, FixMatch, ListSheet, Notes, Overview } from "./details/Sections";
 import Episodes from "./details/Episodes";
-import TitleBlock from "./details/TitleBlock";
+import TitleBlock, { MetaBlock } from "./details/TitleBlock";
 import { glowFor, parseJson, type GlowMode } from "./details/palette";
 
 export default function Details() {
@@ -71,31 +72,36 @@ export default function Details() {
             <div ref={sentinel} className="absolute top-[60%] h-px w-px" aria-hidden />
           </div>
         )}
-        <div className={`container-page gutter relative z-10 grid grid-cols-[112px_minmax(0,1fr)] gap-x-4 gap-y-5 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-x-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-x-10 ${backdrop ? "-mt-20 sm:-mt-24 lg:mt-0" : "pt-16"}`}>
-          <aside className="lg:row-span-2 lg:sticky lg:top-20 lg:self-start">
+        {/* Phone: backdrop -> centered title -> actions -> meta/overview.
+            Desktop: poster aside + same column beside it. */}
+        <div className={`container-page gutter relative z-10 lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-x-10 ${backdrop ? "-mt-14 lg:-mt-24" : "pt-16"}`}>
+          <aside className="hidden lg:sticky lg:top-20 lg:block lg:self-start">
             {poster && (
               <div className="poster-frame w-full shadow-[0_12px_32px_-12px_rgb(0_0_0/.8)]">
                 <img src={poster} alt={t.title} decoding="async" className="absolute inset-0 size-full object-cover" />
               </div>
             )}
           </aside>
-          <div className="min-w-0 self-end">
-            <TitleBlock t={t} genres={genres} />
-          </div>
-          <div className="col-span-2 min-w-0 space-y-6 pb-24 lg:col-span-1 lg:col-start-2">
+          <div className="min-w-0 space-y-4 pb-24">
+            <TitleBlock t={t} />
             <ActionRow data={data}
               onPlay={(fileId, progress) => void play(fileId, progress)}
               onFavorite={() => saveUser.mutate({ rating: data.rating, notes: data.notes, favorite: !data.favorite })}
               onList={() => setListOpen(true)}
-              onWatched={(fileId, w) => watched.mutate({ fileId, watched: w })}
-              onRating={(rating) => saveUser.mutate({ rating, notes: data.notes, favorite: data.favorite })} />
+              onWatched={(fileId, w) => watched.mutate({ fileId, watched: w })} />
+            <MetaBlock t={t} genres={genres} />
             <Overview data={data} />
-            <Cast data={data} />
             <Episodes data={data}
               stills={settings.data?.episode_stills !== "off"}
               onPlay={(fileId, progress) => void play(fileId, progress)}
               onWatched={(fileId, w) => watched.mutate({ fileId, watched: w })}
               onSeasonWatched={(ids, w) => api.setFilesWatched(ids, w).then(invalidateDetails)} />
+            <Cast data={data} />
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-white/70">My rating</span>
+              <RatingStars value={data.rating}
+                onChange={(rating) => saveUser.mutate({ rating, notes: data.notes, favorite: data.favorite })} />
+            </div>
             <Notes data={data}
               onSave={(notes) => saveUser.mutate(
                 { rating: data.rating, notes, favorite: data.favorite },

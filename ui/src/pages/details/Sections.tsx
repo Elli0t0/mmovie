@@ -26,28 +26,39 @@ export function Overview({ data }: { data: TitleDetails }) {
   const [open, setOpen] = useState(false);
   const text = data.title.overview;
   if (!text) return null;
+  const long = text.length > 280;
   return (
-    <Card>
-      <p className={`t-body ${open ? "" : "line-clamp-4"}`}>{text}</p>
-      {text.length > 280 && (
-        <button className="mt-1 min-h-11 text-sm font-medium text-accent" onClick={() => setOpen(!open)}>
-          {open ? "Less" : "More"}
+    <p className="t-body max-w-3xl">
+      <span className={open || !long ? "" : "line-clamp-3"}>{text}</span>
+      {long && (
+        <button className="ml-1 min-h-11 align-baseline text-sm font-medium text-muted"
+          aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "See less" : "See more"}
         </button>
       )}
-    </Card>
+    </p>
   );
 }
 
-function CastAvatar({ member }: { member: CastMember }) {
+function CastCard({ member }: { member: CastMember }) {
   const src = imageSrc(member.profile);
   const [broken, setBroken] = useState(false);
-  if (src && !broken)
-    return <img src={src} alt={member.name} loading="lazy" decoding="async" onError={() => setBroken(true)}
-      className="mx-auto size-14 rounded-full object-cover" />;
   return (
-    <div className="mx-auto grid size-14 place-items-center rounded-full text-sm font-semibold"
-      style={{ backgroundColor: NEUTRAL.chip, color: NEUTRAL.soft }}>
-      {member.name.split(" ").map((w) => w[0]).slice(0, 2).join("")}
+    <div className="relative aspect-[3/4] w-[104px] shrink-0 overflow-hidden rounded-xl bg-white/[.05] sm:w-[120px]">
+      {src && !broken
+        ? <img src={src} alt={member.name} loading="lazy" decoding="async"
+            onError={() => setBroken(true)} className="absolute inset-0 size-full object-cover" />
+        : <span className="absolute inset-0 grid place-items-center text-lg font-semibold text-white/30">
+            {member.name.split(" ").map((w) => w[0]).slice(0, 2).join("")}
+          </span>}
+      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2 pb-1.5 pt-6">
+        <span className="block truncate text-[13px] font-medium leading-tight">{member.name}</span>
+        {member.character && (
+          <span className="block truncate text-[11px] uppercase tracking-wide text-white/65">
+            {member.character}
+          </span>
+        )}
+      </span>
     </div>
   );
 }
@@ -56,17 +67,14 @@ export function Cast({ data }: { data: TitleDetails }) {
   const cast = parseJson<CastMember[]>(data.title.cast_json, []);
   if (cast.length === 0) return null;
   return (
-    <Card title="Cast">
-      <div className="row-scroll flex gap-3 overflow-x-auto pb-1">
+    <section aria-label="Cast">
+      <h2 className="mb-2 text-[15px] font-semibold">Cast</h2>
+      <div className="row-scroll -mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1 sm:-mx-8 sm:px-8 lg:mx-0 lg:px-0">
         {cast.slice(0, 15).map((c) => (
-          <div key={`${c.name}-${c.profile ?? ""}`} className="w-20 shrink-0 text-center">
-            <CastAvatar member={c} />
-            <p className="mt-1 line-clamp-2 text-xs leading-tight">{c.name}</p>
-            {c.character && <p className="line-clamp-1 text-[11px] text-muted">{c.character}</p>}
-          </div>
+          <CastCard key={`${c.name}-${c.profile ?? ""}`} member={c} />
         ))}
       </div>
-    </Card>
+    </section>
   );
 }
 
