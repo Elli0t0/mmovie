@@ -25,7 +25,7 @@ fi
 
 cd "$(dirname "$0")/.."
 current=$(grep -m1 '^version = ' Cargo.toml | sed 's/version = "\(.*\)"/\1/')
-next=$(next_version "$current")
+next=${1:-$(next_version "$current")}
 echo "Bumping $current -> $next"
 sed -i "s/^version = \"$current\"/version = \"$next\"/" Cargo.toml
 sed -i "s/\"version\": \"$current\"/\"version\": \"$next\"/" \

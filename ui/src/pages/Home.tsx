@@ -200,7 +200,7 @@ function MosaicTile({ title }: { title: TitleCard }) {
           className="absolute inset-0 h-full w-full object-cover"
         />
       )}
-      <span className="absolute inset-x-0 bottom-0 h-1/2" style={{ backgroundImage: scrim("to top") }} aria-hidden />
+      <span className="absolute inset-x-0 bottom-0 h-1/2" style={{ backgroundImage: scrim("to bottom") }} aria-hidden />
       <span className="absolute inset-x-0 bottom-0 truncate px-2 pb-1.5 text-xs font-medium">{title.title}</span>
     </Link>
   );

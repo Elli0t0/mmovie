@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.5.2] - 2026-12-16
+
+### Fixed
+- Internal version now matches release (was 0.4.4 in 0.5.1).
+- Details title clipped by backdrop; mosaic tile seam.
+
 ## [0.5.1] - 2026-12-16
 
 ### Fixed
