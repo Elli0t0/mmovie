@@ -157,7 +157,7 @@ const apiBase = {
 export interface EpisodeRow {
   id: number; season: number; episode: number;
   name: string | null; overview: string | null; still_path: string | null;
-  runtime_min: number | null; file_id: number | null;
+  runtime_min: number | null; air_date: string | null; file_id: number | null;
   progress_seconds: number; duration_seconds: number; is_watched: boolean;
 }
 

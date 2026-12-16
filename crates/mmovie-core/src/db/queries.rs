@@ -64,6 +64,7 @@ pub struct EpisodeRow {
     pub overview: Option<String>,
     pub still_path: Option<String>,
     pub runtime_min: Option<i64>,
+    pub air_date: Option<String>,
     pub file_id: Option<i64>,
     pub progress_seconds: f64,
     pub duration_seconds: f64,
@@ -127,7 +128,7 @@ pub fn get_title_details(conn: &Connection, title_id: i64) -> Result<Option<Titl
         let mut stmt = conn.prepare(
             "SELECT e.id, e.season, e.episode, e.name, e.overview, e.still_path, \
              e.runtime_min, f.id, COALESCE(w.progress_seconds,0), \
-             COALESCE(w.duration_seconds,0), COALESCE(w.is_watched,0) \
+             COALESCE(w.duration_seconds,0), COALESCE(w.is_watched,0), e.air_date \
              FROM episodes e LEFT JOIN files f ON f.id = ( \
                SELECT MIN(f2.id) FROM files f2 \
                WHERE f2.episode_id = e.id AND f2.missing = 0) \
@@ -147,6 +148,7 @@ pub fn get_title_details(conn: &Connection, title_id: i64) -> Result<Option<Titl
                 progress_seconds: r.get(8)?,
                 duration_seconds: r.get(9)?,
                 is_watched: r.get::<_, i64>(10)? != 0,
+                air_date: r.get(11)?,
             })
         })?;
         for row in rows {
@@ -1338,8 +1340,11 @@ mod continue_tests {
             params![eid],
         )
         .unwrap();
+        conn.execute("UPDATE episodes SET air_date='2018-06-04'", [])
+            .unwrap();
         let d = get_title_details(&conn, 1).unwrap().unwrap();
         assert_eq!(d.episodes.len(), 1);
+        assert_eq!(d.episodes[0].air_date.as_deref(), Some("2018-06-04"));
         assert!(d.episodes[0].file_id.is_some());
     }
 
