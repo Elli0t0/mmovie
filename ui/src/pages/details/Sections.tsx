@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, type Collection, type TitleDetails, type TmdbHit } from "../../api";
 import { imageSrc } from "../../api/images";
-import { CheckIcon, PlayIcon } from "../../components/icons";
 import Sheet from "../../components/Sheet";
 import { toast } from "../../components/toast";
 import { NEUTRAL, parseJson } from "./palette";
@@ -68,74 +67,6 @@ export function Cast({ data }: { data: TitleDetails }) {
         ))}
       </div>
     </Card>
-  );
-}
-
-export function Episodes({ data, onPlay, onWatched, onSeasonWatched }: {
-  data: TitleDetails;
-  onPlay: (fileId: number, progress: number) => void;
-  onWatched: (fileId: number, watched: boolean) => void;
-  onSeasonWatched: (fileIds: number[]) => void;
-}) {
-  const seasons = [...new Set(data.episodes.map((e) => e.season))];
-  const nextUp = data.episodes.find((e) => e.file_id != null && !e.is_watched);
-  const [seasonSel, setSeasonSel] = useState<number | null>(null);
-  const season = seasonSel ?? nextUp?.season ?? seasons[0];
-  if (data.episodes.length === 0) return null;
-  const accentBtn = { backgroundColor: "var(--color-accent)", color: "#171106" };
-  const chipStyle = { backgroundColor: NEUTRAL.chip };
-  return (
-    <div className="max-w-3xl">
-    <Card title="Episodes" action={
-      <button className="min-h-11 px-2 text-sm font-medium text-accent"
-        onClick={() => {
-          const ids = data.episodes.filter((e) => e.season === season && e.file_id != null).map((e) => e.file_id!);
-          if (ids.length) onSeasonWatched(ids);
-        }}>Mark season watched</button>
-    }>
-      {seasons.length > 1 && (
-        <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
-          {seasons.map((s) => (
-            <button key={s} onClick={() => setSeasonSel(s)}
-              className="min-h-11 shrink-0 rounded-full px-4 text-sm"
-              style={season === s ? accentBtn : chipStyle}>
-              {s === 0 ? "Specials" : `Season ${s}`}
-            </button>
-          ))}
-        </div>
-      )}
-      <ul>
-        {data.episodes.filter((e) => e.season === season).map((e) => (
-          <li key={e.id} className="flex items-center gap-1 border-b border-border">
-            <button disabled={e.file_id == null} onClick={() => onPlay(e.file_id!, e.progress_seconds)}
-              className="flex min-h-14 min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-40">
-              <span className="w-7 shrink-0 text-center text-sm text-muted">{e.episode}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{e.name ?? `Episode ${e.episode}`}</span>
-                <span className="block text-xs text-muted">
-                  {[e.runtime_min && `${e.runtime_min} min`, e.file_id == null && "no file"].filter(Boolean).join(" · ")}
-                </span>
-                {e.progress_seconds > 30 && !e.is_watched && e.duration_seconds > 0 && (
-                  <span className="mt-1 block h-0.5 rounded bg-surface-2">
-                    <span className="block h-full rounded"
-                      style={{ width: `${Math.min(100, (e.progress_seconds / e.duration_seconds) * 100)}%`, backgroundColor: "var(--color-accent)" }} />
-                  </span>
-                )}
-              </span>
-              <PlayIcon className="size-5 shrink-0" />
-            </button>
-            {e.file_id != null && (
-              <button aria-label={e.is_watched ? "Mark unwatched" : "Mark watched"} aria-pressed={e.is_watched}
-                onClick={() => onWatched(e.file_id!, !e.is_watched)}
-                className="grid size-11 shrink-0 place-items-center">
-                <CheckIcon className={`size-5 ${e.is_watched ? "text-success" : "text-muted"}`} />
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </Card>
-    </div>
   );
 }
 

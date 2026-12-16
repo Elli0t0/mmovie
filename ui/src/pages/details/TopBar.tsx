@@ -24,9 +24,11 @@ export function useScrolledPast() {
  * that covered content while scrolling. */
 export default function TopBar({ title, solid }: { title: string; solid: boolean }) {
   const nav = useNavigate();
+  const goBack = () =>
+    (window.history.state?.idx > 0 ? nav(-1) : nav("/", { replace: true }));
   return (
     <div className={`sticky top-0 z-30 -mb-14 flex h-14 items-center gap-2 px-3 transition-colors duration-150 ${solid ? "border-b border-border bg-bg" : "bg-transparent"}`}>
-      <button aria-label="Back" onClick={() => nav(-1)}
+      <button aria-label="Back" onClick={goBack}
         className={`grid size-10 shrink-0 place-items-center rounded-full text-white ${solid ? "" : "bg-black/55"}`}>
         <ChevronLeftIcon className="size-5" />
       </button>

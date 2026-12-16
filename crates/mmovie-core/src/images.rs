@@ -17,7 +17,7 @@ impl ImageCache {
     }
 
     /// `tmdb_path` like "/abc.jpg"; `kind` is "posters", "backdrops",
-    /// "backdrops_sm" (w780 tile thumb) or "cast".
+    /// "backdrops_sm" (w780 tile thumb), "cast" or "stills".
     pub async fn ensure(
         &self,
         http: &reqwest::Client,
@@ -83,7 +83,7 @@ impl ImageCache {
     }
 
     pub fn clear(&self) -> Result<()> {
-        for kind in ["posters", "backdrops", "backdrops_sm", "cast"] {
+        for kind in ["posters", "backdrops", "backdrops_sm", "cast", "stills"] {
             let d = self.dir.join(kind);
             if d.exists() {
                 std::fs::remove_dir_all(&d)?;
@@ -99,6 +99,7 @@ fn tmdb_size(kind: &str) -> &'static str {
         "backdrops" => "w1280",
         "backdrops_sm" => "w780",
         "cast" => "w185",
+        "stills" => "w300",
         _ => "w500",
     }
 }
@@ -189,6 +190,23 @@ mod tests {
         assert_eq!(tmdb_size("backdrops"), "w1280");
         assert_eq!(tmdb_size("backdrops_sm"), "w780");
         assert_eq!(tmdb_size("cast"), "w185");
+        assert_eq!(tmdb_size("stills"), "w300");
+    }
+
+    #[test]
+    fn clear_removes_stills() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ImageCache::new(dir.path().to_path_buf());
+        for kind in ["posters", "stills"] {
+            let d = dir.path().join(kind);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("a.jpg"), b"x").unwrap();
+        }
+        assert!(cache.size_bytes() >= 2);
+        cache.clear().unwrap();
+        assert!(!dir.path().join("stills").exists());
+        assert!(!dir.path().join("posters").exists());
+        assert_eq!(cache.size_bytes(), 0);
     }
 
     #[test]

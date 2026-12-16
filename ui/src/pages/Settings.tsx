@@ -419,6 +419,28 @@ export default function Settings() {
             })}
           </div>
         </div>
+        <div className="mt-4 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Episode thumbnails</p>
+            <p className="text-xs text-muted">Download episode stills when you open a season. Off shows number tiles only.</p>
+          </div>
+          <div className="flex shrink-0 gap-1" role="group" aria-label="Episode thumbnails">
+            {([["on", "On"], ["off", "Off"]] as const).map(([mode, label]) => {
+              const on = (settings.data?.episode_stills === "off" ? "off" : "on") === mode;
+              return (
+                <button key={mode} aria-pressed={on}
+                  className={`min-h-11 rounded-full px-4 text-sm ${on ? "bg-accent font-medium text-black" : "bg-surface text-muted"}`}
+                  onClick={() =>
+                    api.setSettings({ episode_stills: mode }).then(
+                      () => qc.invalidateQueries({ queryKey: ["settings"] }),
+                      (e) => toast.error(String(e)),
+                    )}>
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
       <section className="rounded-[14px] bg-white/[.04] p-4">

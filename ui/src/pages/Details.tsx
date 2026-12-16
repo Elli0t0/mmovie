@@ -9,7 +9,8 @@ import { toast } from "../components/toast";
 import { usePlayer } from "../hooks/usePlayer";
 import ActionRow from "./details/ActionRow";
 import TopBar, { useScrolledPast } from "./details/TopBar";
-import { Cast, CollectionsCard, Episodes, FixMatch, ListSheet, Notes, Overview } from "./details/Sections";
+import { Cast, CollectionsCard, FixMatch, ListSheet, Notes, Overview } from "./details/Sections";
+import Episodes from "./details/Episodes";
 import TitleBlock from "./details/TitleBlock";
 import { glowFor, parseJson, type GlowMode } from "./details/palette";
 
@@ -91,9 +92,10 @@ export default function Details() {
             <Overview data={data} />
             <Cast data={data} />
             <Episodes data={data}
+              stills={settings.data?.episode_stills !== "off"}
               onPlay={(fileId, progress) => void play(fileId, progress)}
               onWatched={(fileId, w) => watched.mutate({ fileId, watched: w })}
-              onSeasonWatched={(ids) => api.setFilesWatched(ids, true).then(invalidateDetails)} />
+              onSeasonWatched={(ids, w) => api.setFilesWatched(ids, w).then(invalidateDetails)} />
             <Notes data={data}
               onSave={(notes) => saveUser.mutate(
                 { rating: data.rating, notes, favorite: data.favorite },

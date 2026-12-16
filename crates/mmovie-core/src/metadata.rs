@@ -666,6 +666,27 @@ pub async fn repair_years_network<F: YearFetcher>(
     Ok((repaired, failed))
 }
 
+/// Download one season's episode stills (Phase E): max 4 concurrent,
+/// already-cached files skipped by ensure(), errors ignored silently
+/// (offline = number tiles, no toast). Returns stills now cached.
+pub async fn cache_stills(paths: &[String], http: &reqwest::Client, images: &ImageCache) -> usize {
+    let images = Arc::new(ImageCache::new(images.dir().to_path_buf()));
+    let mut cached = 0usize;
+    for group in paths.chunks(4) {
+        let mut set = tokio::task::JoinSet::new();
+        for path in group {
+            let (http, images, path) = (http.clone(), images.clone(), path.clone());
+            set.spawn(async move { images.ensure(&http, "stills", &path).await });
+        }
+        while let Some(joined) = set.join_next().await {
+            if matches!(joined, Ok(Ok(Some(_)))) {
+                cached += 1;
+            }
+        }
+    }
+    cached
+}
+
 /// Local ambient backfill for ALL titles with a cached poster but no
 /// color: pure file decode, no network, no cap. Cheap enough to run
 /// on app start and in every enrich spawn. Returns titles filled.
@@ -1318,6 +1339,20 @@ mod tests {
         assert_eq!(year_of(&Some("2021-03-25".into())), Some(2021));
         assert_eq!(year_of(&None), None);
         assert_eq!(year_of(&Some("".into())), None);
+    }
+    #[tokio::test]
+    async fn cache_stills_skips_already_cached() {
+        let dir = tempfile::tempdir().unwrap();
+        let stills = dir.path().join("stills");
+        std::fs::create_dir_all(&stills).unwrap();
+        std::fs::write(stills.join("a.jpg"), b"cached").unwrap();
+        let images = ImageCache::new(dir.path().to_path_buf());
+        let http = crate::tmdb::http_client(None).unwrap();
+        // Only the cached still: ensure() returns before any network.
+        let n = cache_stills(&["/a.jpg".to_string()], &http, &images).await;
+        assert_eq!(n, 1);
+        assert_eq!(std::fs::read(stills.join("a.jpg")).unwrap(), b"cached");
+        assert_eq!(cache_stills(&[], &http, &images).await, 0);
     }
     #[tokio::test]
     async fn backfill_thumbs_skips_cached_and_honours_cancel() {

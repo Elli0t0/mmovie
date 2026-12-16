@@ -44,3 +44,11 @@ Phases A–F and G1–G8 implemented, awaiting phone acceptance (see QA.md).
 | A Bugs | Implemented-awaiting-device | Portaled sheets, Details top bar, dirty-only Save bar, nav alignment, hero buttons, Diagnostics + cheap year repair, Library 3 cols on phones, one rating group. Released as 0.4.2; owner screenshots pending. |
 | B Calm cinema | Implemented-awaiting-device | Neutral `--color-bg` canvas everywhere, solid gold accent, eased scrim to exactly bg (Home hero + Details), poster glow opt-in Subtle (default Off, Settings → Appearance), poster-beside-title Details at all sizes, sentence-case type, compact Random pick row, calm motion. No screenshots verified here. |
 | C Checks | Partial | Gates run locally/CI; owner acceptance checklist in QA.md open. Arch perf-matrix numbers still missing — smoothness NOT claimed. |
+
+## Step 8 (review bugs + episodes redesign)
+| Phase | State | Notes |
+|---|---|---|
+| A Next-up | Implemented-awaiting-device | findNextUp/findPrimary/orderedSeasons: Specials never next-up, sorted last; onSeasonWatched(ids, watched). |
+| B SQL | Implemented-awaiting-device | Next-up tie-break + unwatched candidates; one row per episode with two files; bulk mark writes no watch_log; unwatch drops fresh (<10 min) diary row. Tests added. |
+| C Small UI | Implemented-awaiting-device | Bookmark icon button replaces Watchlist row (sheet kept); Back falls back to Home without history. |
+| E Episodes | Implemented-awaiting-device | Flat list, season select, progress line, still thumbnails (w300 cache kind + cache_stills command, max 4 concurrent, silent offline), Up-next row, episode_stills setting (default on). Scroll fps with seeded series NOT measured here. |

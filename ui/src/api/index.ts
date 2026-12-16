@@ -149,6 +149,8 @@ const apiBase = {
   getSettings: () => invoke<Record<string, string>>("get_settings"),
   setSettings: (values: Record<string, string>) =>
     invoke<void>("set_settings", { values }),
+  cacheStills: (titleId: number, season: number) =>
+    invoke<void>("cache_stills", { titleId, season }),
 };
 
 
