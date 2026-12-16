@@ -115,13 +115,6 @@ export default function App() {
           )}
           <Suspense fallback={<p className="p-6 text-muted">Loading…</p>}>
           <PageRoutes />
-            <Route path="/" element={<Home />} />
-            <Route path="/library" element={<Library />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route path="/collections" element={<Collections />} />
-            <Route path="/diary" element={<Diary />} />
-            <Route path="/recap" element={<Recap />} />
-            <Route path="/watchlist" element={<Watchlist />} />
           </Suspense>
         </main>
         <ToastHost />
