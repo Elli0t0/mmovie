@@ -12,6 +12,7 @@ use crate::tmdb::models::{MovieDetails, SearchHit, TvDetails};
 use crate::tmdb::{matcher::pick_best, Tmdb};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::sync::{Arc, Mutex};
+use tokio::sync::Semaphore;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct EnrichSummary {
@@ -76,21 +77,106 @@ fn cast_json(cast: &[crate::tmdb::models::CastMember], profiles: &[Option<String
     serde_json::Value::Array(items).to_string()
 }
 
-/// Download cast photos (top 15, w185) and build cast_json.
-/// Returns (json, download failures).
-async fn cast_json_with_photos(
-    images: &ImageCache,
-    tmdb: &Tmdb,
-    cast: &[crate::tmdb::models::CastMember],
-) -> (String, usize) {
-    let mut profiles = Vec::new();
-    let mut failed = 0usize;
-    for c in cast.iter().take(15) {
-        let (local, f) = fetch_image(images, tmdb, "cast", &c.profile_path).await;
-        failed += f as usize;
-        profiles.push(local);
+/// Titles enriched at once. TMDB API calls (search/details) are the
+/// scarce resource; 8 in flight is well within TMDB limits and turns
+/// 435 sequential round-trip chains into ~55 waves.
+const ENRICH_CONCURRENCY: usize = 8;
+/// Image downloads in flight across all titles (poster + 2 backdrop
+/// sizes + up to 15 cast photos per title would otherwise burst to
+/// 8 x 18 = 144 sockets through the user's proxy/VPN).
+const IMAGE_CONCURRENCY: usize = 24;
+
+/// Shared, cloneable image downloader with a global concurrency gate.
+#[derive(Clone)]
+struct ImageFetcher {
+    tmdb: Arc<Tmdb>,
+    images: Arc<ImageCache>,
+    gate: Arc<Semaphore>,
+}
+
+impl ImageFetcher {
+    fn new(tmdb: Arc<Tmdb>, images: Arc<ImageCache>) -> Self {
+        Self {
+            tmdb,
+            images,
+            gate: Arc::new(Semaphore::new(IMAGE_CONCURRENCY)),
+        }
     }
-    (cast_json(cast, &profiles), failed)
+
+    fn from_refs(tmdb: &Tmdb, images: &ImageCache) -> Self {
+        Self::new(Arc::new(tmdb.clone()), Arc::new(images.clone()))
+    }
+
+    /// Fetch one image; error is logged and reported for counting.
+    async fn image(&self, kind: &str, path: &Option<String>) -> (Option<String>, bool) {
+        let Some(path) = path else {
+            return (None, false);
+        };
+        let _permit = self.gate.acquire().await.ok();
+        match self.images.ensure(self.tmdb.http(), kind, path).await {
+            Ok(p) => (p, false),
+            Err(e) => {
+                eprintln!("mmovie: image download failed ({kind}{path}): {e}");
+                (None, true)
+            }
+        }
+    }
+
+    /// Backdrop at both sizes concurrently: w1280 + w780 thumb.
+    async fn backdrop(&self, path: &Option<String>) -> (Option<String>, usize) {
+        let ((backdrop, bf), (_, tf)) = tokio::join!(
+            self.image("backdrops", path),
+            self.image("backdrops_sm", path)
+        );
+        (backdrop, bf as usize + tf as usize)
+    }
+
+    /// Cast photos (top 15, w185) downloaded concurrently (gated),
+    /// order preserved. Returns (cast_json, download failures).
+    async fn cast(&self, cast: &[crate::tmdb::models::CastMember]) -> (String, usize) {
+        let mut set = tokio::task::JoinSet::new();
+        for (i, c) in cast.iter().take(15).enumerate() {
+            let (me, path) = (self.clone(), c.profile_path.clone());
+            set.spawn(async move { (i, me.image("cast", &path).await) });
+        }
+        let mut profiles: Vec<Option<String>> = vec![None; cast.len().min(15)];
+        let mut failed = 0usize;
+        while let Some(joined) = set.join_next().await {
+            match joined {
+                Ok((i, (local, f))) => {
+                    failed += f as usize;
+                    profiles[i] = local;
+                }
+                Err(e) => {
+                    eprintln!("mmovie: cast photo task failed: {e}");
+                    failed += 1;
+                }
+            }
+        }
+        (cast_json(cast, &profiles), failed)
+    }
+
+    /// Poster + backdrop + cast photos, all concurrent.
+    async fn title_images(
+        &self,
+        poster_path: &Option<String>,
+        backdrop_path: &Option<String>,
+        cast: &[crate::tmdb::models::CastMember],
+    ) -> (
+        (Option<String>, bool),
+        (Option<String>, usize),
+        (String, usize),
+    ) {
+        tokio::join!(
+            self.image("posters", poster_path),
+            self.backdrop(backdrop_path),
+            self.cast(cast)
+        )
+    }
+
+    fn ambient(&self, poster: &Option<String>) -> Option<String> {
+        poster.as_deref().and_then(|p| self.images.ambient_for(p))
+    }
 }
 
 fn genres_json(genres: &[crate::tmdb::models::Genre]) -> String {
@@ -306,37 +392,6 @@ fn save_match(
     Ok(target)
 }
 
-/// Download one image; error is logged and reported for counting.
-async fn fetch_image(
-    images: &ImageCache,
-    tmdb: &Tmdb,
-    kind: &str,
-    path: &Option<String>,
-) -> (Option<String>, bool) {
-    let Some(path) = path else {
-        return (None, false);
-    };
-    match images.ensure(tmdb.http(), kind, path).await {
-        Ok(p) => (p, false),
-        Err(e) => {
-            eprintln!("mmovie: image download failed ({kind}{path}): {e}");
-            (None, true)
-        }
-    }
-}
-
-/// Download backdrop at both sizes: w1280 (hero/details) + w780 thumb
-/// (`backdrops_sm/`, tiles/continue cards). Returns (rel, failures).
-async fn fetch_backdrop(
-    images: &ImageCache,
-    tmdb: &Tmdb,
-    path: &Option<String>,
-) -> (Option<String>, usize) {
-    let (backdrop, bf) = fetch_image(images, tmdb, "backdrops", path).await;
-    let (_, tf) = fetch_image(images, tmdb, "backdrops_sm", path).await;
-    (backdrop, bf as usize + tf as usize)
-}
-
 enum Lookup {
     Hit(SearchHit),
     NoMatch,
@@ -415,9 +470,166 @@ async fn fill_episodes(
     Ok(())
 }
 
-/// Enrich all pending titles. `on_progress(done, total)` after each
-/// title. Aborts after 3 consecutive lookup failures (TMDB likely
-/// unreachable), leaving the rest `pending`.
+/// Outcome of one title in a concurrent pool.
+#[derive(Default)]
+struct TitleOutcome {
+    summary: EnrichSummary,
+    /// TMDB lookup itself failed (counts toward the unreachable abort).
+    lookup_failed: bool,
+    /// DB/fatal error: stop spawning, surface after draining.
+    fatal: Option<String>,
+}
+
+impl From<String> for TitleOutcome {
+    fn from(fatal: String) -> Self {
+        Self {
+            fatal: Some(fatal),
+            ..Default::default()
+        }
+    }
+}
+
+/// Run `make(item)` with at most `concurrency` tasks in flight,
+/// refilling as tasks finish (completion order, not input order).
+/// `on_done` fires per completed task. Stops spawning new work after
+/// `abort_after` consecutive failures (completion order) or any fatal
+/// outcome; running tasks drain. Returns (outcomes, aborted).
+async fn run_pool<I, O, F, Fut>(
+    items: Vec<I>,
+    concurrency: usize,
+    abort_after: Option<usize>,
+    is_failure: impl Fn(&O) -> bool,
+    is_fatal: impl Fn(&O) -> bool,
+    mut on_done: impl FnMut(&O),
+    mut make: F,
+) -> (Vec<O>, bool)
+where
+    I: Send + 'static,
+    O: Send + From<String> + 'static,
+    F: FnMut(I) -> Fut,
+    Fut: std::future::Future<Output = O> + Send + 'static,
+{
+    let mut iter = items.into_iter();
+    let mut set = tokio::task::JoinSet::new();
+    for item in iter.by_ref().take(concurrency.max(1)) {
+        set.spawn(make(item));
+    }
+    let mut outcomes = Vec::new();
+    let mut consecutive_failures = 0usize;
+    let mut aborted = false;
+    while let Some(joined) = set.join_next().await {
+        let outcome = match joined {
+            Ok(o) => o,
+            Err(e) => O::from(format!("metadata task failed: {e}")),
+        };
+        on_done(&outcome);
+        if is_fatal(&outcome) {
+            aborted = true;
+        } else if is_failure(&outcome) {
+            consecutive_failures += 1;
+            if abort_after.is_some_and(|n| consecutive_failures >= n) {
+                aborted = true;
+            }
+        } else {
+            consecutive_failures = 0;
+        }
+        outcomes.push(outcome);
+        if !aborted {
+            for item in iter.by_ref().take(concurrency.max(1) - set.len()) {
+                set.spawn(make(item));
+            }
+        }
+    }
+    (outcomes, aborted)
+}
+
+/// Enrich one pending title (network + images outside the DB lock;
+/// only the save / not_found update / episode fill take the lock, so
+/// duplicate-TMDB merges stay serialised inside save_match).
+async fn enrich_one(
+    db: Arc<Mutex<Connection>>,
+    tmdb: Arc<Tmdb>,
+    fetcher: ImageFetcher,
+    p: Pending,
+) -> TitleOutcome {
+    let mut out = TitleOutcome::default();
+    match lookup(&tmdb, &p).await {
+        Lookup::Failed(e) => {
+            eprintln!("mmovie: TMDB search failed for {}: {e}", p.title);
+            out.summary.failed += 1;
+            out.lookup_failed = true;
+        }
+        Lookup::NoMatch => {
+            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+            match conn.execute(
+                "UPDATE titles SET match_status = 'not_found' WHERE id = ?1",
+                params![p.id],
+            ) {
+                Ok(_) => out.summary.not_found += 1,
+                Err(e) => out.fatal = Some(e.to_string()),
+            }
+        }
+        Lookup::Hit(hit) => {
+            // Details + all images, then one locked save.
+            let fields = if p.kind == "series" {
+                match tmdb.tv_details(hit.id).await {
+                    Ok(d) => {
+                        let ((poster, pf), (backdrop, bf), (cast, cf)) = fetcher
+                            .title_images(&d.poster_path, &d.backdrop_path, &d.credits.cast)
+                            .await;
+                        out.summary.images_failed += pf as usize + bf + cf;
+                        let ambient = fetcher.ambient(&poster);
+                        Some(MatchFields::from_tv(&d, poster, backdrop, cast, ambient))
+                    }
+                    Err(e) => {
+                        eprintln!("mmovie: tv details failed for {}: {e}", p.title);
+                        out.summary.failed += 1;
+                        None
+                    }
+                }
+            } else {
+                match tmdb.movie_details(hit.id).await {
+                    Ok(d) => {
+                        let ((poster, pf), (backdrop, bf), (cast, cf)) = fetcher
+                            .title_images(&d.poster_path, &d.backdrop_path, &d.credits.cast)
+                            .await;
+                        out.summary.images_failed += pf as usize + bf + cf;
+                        let ambient = fetcher.ambient(&poster);
+                        Some(MatchFields::from_movie(&d, poster, backdrop, cast, ambient))
+                    }
+                    Err(e) => {
+                        eprintln!("mmovie: movie details failed for {}: {e}", p.title);
+                        out.summary.failed += 1;
+                        None
+                    }
+                }
+            };
+            if let Some(fields) = fields {
+                let saved = {
+                    let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                    save_match(&conn, p.id, &p.kind, &fields, "matched")
+                };
+                match saved {
+                    Ok(surviving) => {
+                        out.summary.matched += 1;
+                        if p.kind == "series" {
+                            if let Err(e) = fill_episodes(&db, &tmdb, surviving, hit.id).await {
+                                out.fatal = Some(e.to_string());
+                            }
+                        }
+                    }
+                    Err(e) => out.fatal = Some(e.to_string()),
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Enrich all pending titles, ENRICH_CONCURRENCY at a time.
+/// `on_progress(done, total)` after each completed title. Aborts
+/// spawning after 3 consecutive lookup failures (TMDB likely
+/// unreachable), drains running titles, leaves the rest `pending`.
 pub async fn enrich_pending(
     db: &Arc<Mutex<Connection>>,
     tmdb: &Tmdb,
@@ -429,87 +641,33 @@ pub async fn enrich_pending(
         pending_titles(&conn)?
     };
     let total = pending.len();
+    let tmdb = Arc::new(tmdb.clone());
+    let fetcher = ImageFetcher::new(tmdb.clone(), Arc::new(images.clone()));
+    let mut done = 0usize;
+    let (outcomes, aborted) = run_pool(
+        pending,
+        ENRICH_CONCURRENCY,
+        Some(3),
+        |o: &TitleOutcome| o.lookup_failed,
+        |o: &TitleOutcome| o.fatal.is_some(),
+        |_| {
+            done += 1;
+            on_progress(done, total);
+        },
+        |p| enrich_one(db.clone(), tmdb.clone(), fetcher.clone(), p),
+    )
+    .await;
     let mut summary = EnrichSummary::default();
-    let mut consecutive_failures = 0usize;
-
-    for (i, p) in pending.iter().enumerate() {
-        match lookup(tmdb, p).await {
-            Lookup::Failed(e) => {
-                eprintln!("mmovie: TMDB search failed for {}: {e}", p.title);
-                summary.failed += 1;
-                consecutive_failures += 1;
-                on_progress(i + 1, total);
-                if consecutive_failures >= 3 {
-                    return Err(CoreError::Other(
-                        "TMDB unreachable — check token / proxy / VPN".into(),
-                    ));
-                }
-            }
-            Lookup::NoMatch => {
-                consecutive_failures = 0;
-                let conn = db.lock().unwrap_or_else(|e| e.into_inner());
-                conn.execute(
-                    "UPDATE titles SET match_status = 'not_found' WHERE id = ?1",
-                    params![p.id],
-                )?;
-                summary.not_found += 1;
-                on_progress(i + 1, total);
-            }
-            Lookup::Hit(hit) => {
-                consecutive_failures = 0;
-                let saved = if p.kind == "series" {
-                    match tmdb.tv_details(hit.id).await {
-                        Ok(d) => {
-                            let (poster, pf) =
-                                fetch_image(images, tmdb, "posters", &d.poster_path).await;
-                            let (backdrop, bf) =
-                                fetch_backdrop(images, tmdb, &d.backdrop_path).await;
-                            let (cast, cf) =
-                                cast_json_with_photos(images, tmdb, &d.credits.cast).await;
-                            summary.images_failed += pf as usize + bf + cf;
-                            let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
-                            let fields = MatchFields::from_tv(&d, poster, backdrop, cast, ambient);
-                            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
-                            Some(save_match(&conn, p.id, &p.kind, &fields, "matched")?)
-                        }
-                        Err(e) => {
-                            eprintln!("mmovie: tv details failed for {}: {e}", p.title);
-                            summary.failed += 1;
-                            None
-                        }
-                    }
-                } else {
-                    match tmdb.movie_details(hit.id).await {
-                        Ok(d) => {
-                            let (poster, pf) =
-                                fetch_image(images, tmdb, "posters", &d.poster_path).await;
-                            let (backdrop, bf) =
-                                fetch_backdrop(images, tmdb, &d.backdrop_path).await;
-                            let (cast, cf) =
-                                cast_json_with_photos(images, tmdb, &d.credits.cast).await;
-                            summary.images_failed += pf as usize + bf + cf;
-                            let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
-                            let fields =
-                                MatchFields::from_movie(&d, poster, backdrop, cast, ambient);
-                            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
-                            Some(save_match(&conn, p.id, &p.kind, &fields, "matched")?)
-                        }
-                        Err(e) => {
-                            eprintln!("mmovie: movie details failed for {}: {e}", p.title);
-                            summary.failed += 1;
-                            None
-                        }
-                    }
-                };
-                if let Some(surviving) = saved {
-                    summary.matched += 1;
-                    if p.kind == "series" {
-                        fill_episodes(db, tmdb, surviving, hit.id).await?;
-                    }
-                }
-                on_progress(i + 1, total);
-            }
+    for o in outcomes {
+        summary.merge(o.summary);
+        if let Some(fatal) = o.fatal {
+            return Err(CoreError::Other(fatal));
         }
+    }
+    if aborted {
+        return Err(CoreError::Other(
+            "TMDB unreachable — check token / proxy / VPN".into(),
+        ));
     }
     Ok(summary)
 }
@@ -791,65 +949,58 @@ pub async fn backfill_imdb(
     Ok(filled)
 }
 
-/// Re-try poster/backdrop/cast-photo downloads and IMDb-id lookup for
-/// matched titles missing any of them. Network part caps at 50 per
-/// run; the local ambient backfill above it is uncapped.
-/// `matched` counts titles repaired.
-pub async fn repair_missing_posters(
-    db: &Arc<Mutex<Connection>>,
-    tmdb: &Tmdb,
-    images: &ImageCache,
-) -> Result<EnrichSummary> {
-    backfill_ambient_local(db, images)?;
-    let candidates = {
-        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
-        repair_candidates(&conn, 50)?
-    };
-    let mut summary = EnrichSummary::default();
-    for c in candidates {
-        let (poster_path, backdrop_path, cast, imdb_id, release_date) = if c.kind == "series" {
-            match tmdb.tv_details(c.tmdb_id).await {
-                Ok(d) => (
-                    d.poster_path,
-                    d.backdrop_path,
-                    d.credits.cast,
-                    clean_imdb(&d.external_ids.as_ref().and_then(|e| e.imdb_id.clone())),
-                    d.first_air_date.clone(),
-                ),
-                Err(e) => {
-                    eprintln!("mmovie: repair tv details failed ({}): {e}", c.id);
-                    summary.failed += 1;
-                    continue;
-                }
+/// Repair one candidate (details + images concurrent, locked update).
+async fn repair_one(
+    db: Arc<Mutex<Connection>>,
+    tmdb: Arc<Tmdb>,
+    fetcher: ImageFetcher,
+    c: RepairCandidate,
+) -> TitleOutcome {
+    let mut out = TitleOutcome::default();
+    let (poster_path, backdrop_path, cast, imdb_id, release_date) = if c.kind == "series" {
+        match tmdb.tv_details(c.tmdb_id).await {
+            Ok(d) => (
+                d.poster_path,
+                d.backdrop_path,
+                d.credits.cast,
+                clean_imdb(&d.external_ids.as_ref().and_then(|e| e.imdb_id.clone())),
+                d.first_air_date.clone(),
+            ),
+            Err(e) => {
+                eprintln!("mmovie: repair tv details failed ({}): {e}", c.id);
+                out.summary.failed += 1;
+                return out;
             }
-        } else {
-            match tmdb.movie_details(c.tmdb_id).await {
-                Ok(d) => (
-                    d.poster_path,
-                    d.backdrop_path,
-                    d.credits.cast,
-                    clean_imdb(&d.imdb_id),
-                    d.release_date.clone(),
-                ),
-                Err(e) => {
-                    eprintln!("mmovie: repair movie details failed ({}): {e}", c.id);
-                    summary.failed += 1;
-                    continue;
-                }
-            }
-        };
-        let (poster, pf) = fetch_image(images, tmdb, "posters", &poster_path).await;
-        let (backdrop, bf) = fetch_backdrop(images, tmdb, &backdrop_path).await;
-        let (cast, cf) = cast_json_with_photos(images, tmdb, &cast).await;
-        summary.images_failed += pf as usize + bf + cf;
-        let has_cast_photo = cast.contains("\"profile\":\"cast/");
-        let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
-        if ambient.is_none() && poster.is_some() {
-            eprintln!(
-                "mmovie: no ambient color after repair for title {}: poster decode failed",
-                c.id
-            );
         }
+    } else {
+        match tmdb.movie_details(c.tmdb_id).await {
+            Ok(d) => (
+                d.poster_path,
+                d.backdrop_path,
+                d.credits.cast,
+                clean_imdb(&d.imdb_id),
+                d.release_date.clone(),
+            ),
+            Err(e) => {
+                eprintln!("mmovie: repair movie details failed ({}): {e}", c.id);
+                out.summary.failed += 1;
+                return out;
+            }
+        }
+    };
+    let ((poster, pf), (backdrop, bf), (cast, cf)) = fetcher
+        .title_images(&poster_path, &backdrop_path, &cast)
+        .await;
+    out.summary.images_failed += pf as usize + bf + cf;
+    let has_cast_photo = cast.contains("\"profile\":\"cast/");
+    let ambient = fetcher.ambient(&poster);
+    if ambient.is_none() && poster.is_some() {
+        eprintln!(
+            "mmovie: no ambient color after repair for title {}: poster decode failed",
+            c.id
+        );
+    }
+    let updated = {
         let conn = db.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "UPDATE titles SET poster_path = COALESCE(?1, poster_path), \
@@ -873,9 +1024,50 @@ pub async fn repair_missing_posters(
                 c.id,
                 release_date.filter(|d| d.len() >= 4)
             ],
-        )?;
-        if poster.is_some() || has_cast_photo {
-            summary.matched += 1;
+        )
+    };
+    match updated {
+        Ok(_) => {
+            if poster.is_some() || has_cast_photo {
+                out.summary.matched += 1;
+            }
+        }
+        Err(e) => out.fatal = Some(e.to_string()),
+    }
+    out
+}
+
+/// Re-try poster/backdrop/cast-photo downloads and IMDb-id lookup for
+/// matched titles missing any of them, ENRICH_CONCURRENCY at a time.
+/// Network part caps at 50 per run; the local ambient backfill above
+/// it is uncapped. `matched` counts titles repaired.
+pub async fn repair_missing_posters(
+    db: &Arc<Mutex<Connection>>,
+    tmdb: &Tmdb,
+    images: &ImageCache,
+) -> Result<EnrichSummary> {
+    backfill_ambient_local(db, images)?;
+    let candidates = {
+        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+        repair_candidates(&conn, 50)?
+    };
+    let tmdb = Arc::new(tmdb.clone());
+    let fetcher = ImageFetcher::new(tmdb.clone(), Arc::new(images.clone()));
+    let (outcomes, _) = run_pool(
+        candidates,
+        ENRICH_CONCURRENCY,
+        None,
+        |_: &TitleOutcome| false,
+        |o: &TitleOutcome| o.fatal.is_some(),
+        |_| {},
+        |c| repair_one(db.clone(), tmdb.clone(), fetcher.clone(), c),
+    )
+    .await;
+    let mut summary = EnrichSummary::default();
+    for o in outcomes {
+        summary.merge(o.summary);
+        if let Some(fatal) = o.fatal {
+            return Err(CoreError::Other(fatal));
         }
     }
     Ok(summary)
@@ -952,12 +1144,13 @@ pub async fn apply_manual_match(
             |r| r.get(0),
         )?
     };
+    let fetcher = ImageFetcher::from_refs(tmdb, images);
     if kind == "series" {
         let d = tmdb.tv_details(tmdb_id).await?;
-        let (poster, _) = fetch_image(images, tmdb, "posters", &d.poster_path).await;
-        let (backdrop, _) = fetch_backdrop(images, tmdb, &d.backdrop_path).await;
-        let (cast, _) = cast_json_with_photos(images, tmdb, &d.credits.cast).await;
-        let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
+        let ((poster, _), (backdrop, _), (cast, _)) = fetcher
+            .title_images(&d.poster_path, &d.backdrop_path, &d.credits.cast)
+            .await;
+        let ambient = fetcher.ambient(&poster);
         let fields = MatchFields::from_tv(&d, poster, backdrop, cast, ambient);
         let surviving = {
             let conn = db.lock().unwrap_or_else(|e| e.into_inner());
@@ -966,10 +1159,10 @@ pub async fn apply_manual_match(
         fill_episodes(db, tmdb, surviving, tmdb_id).await?;
     } else {
         let d = tmdb.movie_details(tmdb_id).await?;
-        let (poster, _) = fetch_image(images, tmdb, "posters", &d.poster_path).await;
-        let (backdrop, _) = fetch_backdrop(images, tmdb, &d.backdrop_path).await;
-        let (cast, _) = cast_json_with_photos(images, tmdb, &d.credits.cast).await;
-        let ambient = poster.as_deref().and_then(|p| images.ambient_for(p));
+        let ((poster, _), (backdrop, _), (cast, _)) = fetcher
+            .title_images(&d.poster_path, &d.backdrop_path, &d.credits.cast)
+            .await;
+        let ambient = fetcher.ambient(&poster);
         let fields = MatchFields::from_movie(&d, poster, backdrop, cast, ambient);
         let conn = db.lock().unwrap_or_else(|e| e.into_inner());
         save_match(&conn, title_id, &kind, &fields, "manual")?;
@@ -1002,6 +1195,73 @@ mod tests {
             ambient_rgb: Some("#d21e28".into()),
             imdb_id: Some("tt1234567".into()),
         }
+    }
+
+    #[tokio::test]
+    async fn run_pool_is_concurrent_capped_and_aborts() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        // Concurrency: 16 items, cap 8, later items finish first.
+        let in_flight = Arc::new(AtomicUsize::new(0));
+        let max_seen = Arc::new(AtomicUsize::new(0));
+        let mut progress = 0usize;
+        let (outcomes, aborted) = run_pool(
+            (0..16).collect::<Vec<_>>(),
+            8,
+            Some(3),
+            |o: &TitleOutcome| o.lookup_failed,
+            |o: &TitleOutcome| o.fatal.is_some(),
+            |_| progress += 1,
+            |i| {
+                let (in_flight, max_seen) = (in_flight.clone(), max_seen.clone());
+                async move {
+                    let now = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                    max_seen.fetch_max(now, Ordering::SeqCst);
+                    tokio::time::sleep(std::time::Duration::from_millis((16 - i) as u64)).await;
+                    in_flight.fetch_sub(1, Ordering::SeqCst);
+                    TitleOutcome {
+                        summary: EnrichSummary {
+                            matched: 1,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }
+                }
+            },
+        )
+        .await;
+        assert!(!aborted);
+        assert_eq!(outcomes.len(), 16);
+        assert_eq!(progress, 16);
+        assert_eq!(
+            outcomes.iter().map(|o| o.summary.matched).sum::<usize>(),
+            16
+        );
+        let max = max_seen.load(Ordering::SeqCst);
+        assert!((2..=8).contains(&max), "max in flight was {max}");
+
+        // Abort: all lookups fail -> stop spawning after 3 consecutive,
+        // drain running, most of the 20 never start.
+        let (outcomes, aborted) = run_pool(
+            (0..20).collect::<Vec<_>>(),
+            2,
+            Some(3),
+            |o: &TitleOutcome| o.lookup_failed,
+            |o: &TitleOutcome| o.fatal.is_some(),
+            |_| {},
+            |_| async {
+                TitleOutcome {
+                    lookup_failed: true,
+                    ..Default::default()
+                }
+            },
+        )
+        .await;
+        assert!(aborted);
+        assert!(
+            outcomes.len() < 20,
+            "abort spawned everything: {}",
+            outcomes.len()
+        );
     }
 
     #[test]

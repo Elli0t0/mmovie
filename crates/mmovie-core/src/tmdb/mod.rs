@@ -31,6 +31,7 @@ pub fn http_client(proxy: Option<&str>) -> Result<reqwest::Client> {
     Ok(b.build()?)
 }
 
+#[derive(Clone)]
 pub struct Tmdb {
     http: reqwest::Client,
     token: String,

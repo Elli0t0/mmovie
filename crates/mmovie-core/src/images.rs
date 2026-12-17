@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 /// Downloads TMDB images once into `<dir>/posters|backdrops/<file>` and
 /// returns the path relative to `<dir>` (stored in the DB).
+#[derive(Clone)]
 pub struct ImageCache {
     dir: PathBuf,
 }
@@ -50,7 +51,11 @@ impl ImageCache {
         }
         // Write to a temp name then rename, so a crash never leaves a
         // half-written image that later looks cached.
-        let tmp = dest.with_extension("part");
+        // Unique temp name: parallel titles may fetch the same image
+        // (shared cast photo / duplicate match) at the same time.
+        static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = dest.with_extension(format!("part-{}-{seq}", std::process::id()));
         std::fs::write(&tmp, &bytes)?;
         std::fs::rename(&tmp, &dest)?;
         Ok(Some(rel))
