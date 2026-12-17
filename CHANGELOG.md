@@ -10,6 +10,7 @@ Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 ### Fixed
 - Black screen switching tabs on Android (flex min-height).
 - Error screen with Reload instead of blank page on crash.
+- Matching ~8x faster: 8 titles in parallel, images concurrent.
 
 ## [0.5.6] - 2026-12-17
 
