@@ -193,7 +193,7 @@ export default function Library() {
     patch({ watched: "", min: "", unmatched: "", fav: "", from: "", to: "", rtmin: "", rtmax: "" });
 
   return (
-    <div className="relative flex h-full flex-col">
+    <div className="relative flex h-full min-h-0 flex-col">
       <header className="container-page gutter shrink-0 space-y-3 pb-3 pt-4">
         <div className="flex items-baseline gap-2">
           <h1 className="t-page">Library</h1>

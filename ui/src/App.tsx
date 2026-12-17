@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { HashRouter, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { listen } from "@tauri-apps/api/event";
 import { useQueryClient } from "@tanstack/react-query";
@@ -95,7 +95,7 @@ export default function App() {
   const pct = job && job.total > 0 ? Math.min(100, (job.done / job.total) * 100) : null;
   return (
     <HashRouter>
-      <div className="app-shell flex h-screen bg-bg text-text">
+      <div className="app-shell flex h-screen overflow-hidden bg-bg text-text">
         <nav className="app-nav relative z-10 flex shrink-0 items-stretch gap-0.5 bg-bg sm:w-[232px] sm:flex-col sm:gap-1 sm:border-r sm:border-border sm:p-4">
           <div className="mb-6 px-3 text-lg font-semibold">mmovie</div>
           {tabs.map(({ to, label, Icon }) => (
@@ -105,7 +105,7 @@ export default function App() {
             </NavLink>
           ))}
         </nav>
-        <main ref={mainRef} className="relative min-w-0 flex-1 overflow-y-auto">
+        <main ref={mainRef} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
           {job && (
             <div className="sticky top-0 z-30 h-0.5 bg-surface-2" role="progressbar"
               aria-label={job.label} aria-valuemin={0} aria-valuemax={job.total || undefined}
@@ -114,9 +114,11 @@ export default function App() {
                 style={pct == null ? undefined : { transform: `scaleX(${pct / 100})` }} />
             </div>
           )}
-          <Suspense fallback={<p className="p-6 text-muted">Loading…</p>}>
-          <PageRoutes onRoute={() => mainRef.current?.scrollTo(0, 0)} />
-          </Suspense>
+          <ErrorBoundary>
+            <Suspense fallback={<p className="p-6 text-muted">Loading…</p>}>
+              <PageRoutes onRoute={() => mainRef.current?.scrollTo(0, 0)} />
+            </Suspense>
+          </ErrorBoundary>
         </main>
         <ToastHost />
         {perfEnabled() && <PerfMeter />}
@@ -127,9 +129,9 @@ export default function App() {
 
 function PageRoutes({ onRoute }: { onRoute: () => void }) {
   const { pathname } = useLocation();
-  useEffect(onRoute, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(onRoute, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div key={pathname} className="page-enter h-full">
+    <div key={pathname} className="page-enter h-full min-h-0">
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/library" element={<Library />} />
@@ -142,4 +144,25 @@ function PageRoutes({ onRoute }: { onRoute: () => void }) {
       </Routes>
     </div>
   );
+}
+
+/** A render crash must never be a pure black screen: show it + Reload. */
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error) {
+    console.error("mmovie render error:", error);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="t-h1">Something went wrong</p>
+        <p className="max-w-md break-words text-sm text-muted">{this.state.error.message}</p>
+        <button className="btn-primary" onClick={() => window.location.reload()}>Reload</button>
+      </div>
+    );
+  }
 }
