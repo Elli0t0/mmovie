@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: PATCH runs 0-10, then MINOR bumps and PATCH resets to 0
 (e.g. 0.0.10 -> 0.1.0). See scripts/bump-version.sh.
 
+## [0.5.5] - 2026-12-17
+
+### Fixed
+- Arch: mpv launch from AppImage (clean env, real error shown).
+- Backdrop vertical seam on desktop.
+
 ## [0.5.4] - 2026-12-16
 
 ### Changed
