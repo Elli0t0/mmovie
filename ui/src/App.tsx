@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { HashRouter, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { listen } from "@tauri-apps/api/event";
 import { useQueryClient } from "@tanstack/react-query";
@@ -32,6 +32,7 @@ type EnrichSummary = { matched: number; not_found: number; failed: number; image
 
 export default function App() {
   const qc = useQueryClient();
+  const mainRef = useRef<HTMLElement>(null);
   const job = useJobs((s) => s.job);
   useEffect(() => {
     let lastProgress = 0;
@@ -104,7 +105,7 @@ export default function App() {
             </NavLink>
           ))}
         </nav>
-        <main className="relative min-w-0 flex-1 overflow-y-auto">
+        <main ref={mainRef} className="relative min-w-0 flex-1 overflow-y-auto">
           {job && (
             <div className="sticky top-0 z-30 h-0.5 bg-surface-2" role="progressbar"
               aria-label={job.label} aria-valuemin={0} aria-valuemax={job.total || undefined}
@@ -114,7 +115,7 @@ export default function App() {
             </div>
           )}
           <Suspense fallback={<p className="p-6 text-muted">Loading…</p>}>
-          <PageRoutes />
+          <PageRoutes onRoute={() => mainRef.current?.scrollTo(0, 0)} />
           </Suspense>
         </main>
         <ToastHost />
@@ -124,8 +125,9 @@ export default function App() {
   );
 }
 
-function PageRoutes() {
+function PageRoutes({ onRoute }: { onRoute: () => void }) {
   const { pathname } = useLocation();
+  useEffect(onRoute, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div key={pathname} className="page-enter h-full">
       <Routes>
