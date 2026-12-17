@@ -11,7 +11,7 @@ export default function Backdrop({ src, className = "h-[clamp(360px,52dvh,620px)
         className="absolute inset-0 size-full object-cover object-[center_18%]" />
       <div className="absolute inset-x-0 bottom-0 h-[70%]" style={{ backgroundImage: scrim("to bottom") }} aria-hidden />
       <div className="absolute inset-x-0 top-0 h-24" style={{ backgroundImage: scrim("to top") }} aria-hidden />
-      <div className="absolute inset-y-0 left-0 hidden w-[45%] lg:block" style={{ backgroundImage: scrim("to right") }} aria-hidden />
+      <div className="absolute inset-y-0 left-0 hidden w-[45%] lg:block" style={{ backgroundImage: scrim("to left") }} aria-hidden />
     </div>
   );
 }

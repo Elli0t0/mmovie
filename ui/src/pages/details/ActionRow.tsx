@@ -23,7 +23,7 @@ export default function ActionRow({ data, onPlay, onFavorite, onList, onWatched 
   const primaryEp = findPrimary(data.episodes);
   const iconBtn = "grid size-11 shrink-0 place-items-center rounded-full bg-white/[.06]";
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2 lg:max-w-xl">
       <button aria-label={data.watchlist ? "Remove from watchlist" : "Add to watchlist"}
         aria-pressed={data.watchlist}
         className={`${iconBtn} ${data.watchlist ? "text-accent" : "text-white/80"}`}
