@@ -114,11 +114,7 @@ export default function App() {
                 style={pct == null ? undefined : { transform: `scaleX(${pct / 100})` }} />
             </div>
           )}
-          <ErrorBoundary>
-            <Suspense fallback={<p className="p-6 text-muted">Loading…</p>}>
-              <PageRoutes onRoute={() => mainRef.current?.scrollTo(0, 0)} />
-            </Suspense>
-          </ErrorBoundary>
+          <PageRoutes onRoute={() => { mainRef.current?.scrollTo(0, 0); }} />
         </main>
         <ToastHost />
         {perfEnabled() && <PerfMeter />}
@@ -129,9 +125,13 @@ export default function App() {
 
 function PageRoutes({ onRoute }: { onRoute: () => void }) {
   const { pathname } = useLocation();
-  useLayoutEffect(onRoute, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Block body: onRoute must not return scrollTo()'s Promise (new Chrome
+  // returns one) — React would call it as effect cleanup and crash.
+  useLayoutEffect(() => { onRoute(); }, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div key={pathname} className="page-enter h-full min-h-0">
+      <ErrorBoundary key={pathname}>
+        <Suspense fallback={<p className="p-6 text-muted">Loading…</p>}>
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/library" element={<Library />} />
@@ -142,6 +142,8 @@ function PageRoutes({ onRoute }: { onRoute: () => void }) {
         <Route path="/watchlist" element={<Watchlist />} />
         <Route path="/title/:id" element={<Details />} />
       </Routes>
+        </Suspense>
+      </ErrorBoundary>
     </div>
   );
 }
